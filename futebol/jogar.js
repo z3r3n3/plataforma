@@ -130,6 +130,23 @@ let carga = null, ultEnv = '', ultEnvT = 0, YAW = 0, YAW_ALVO = null, tUlt = 0;
 const VISTAS = {'1p':'1ª pessoa', atras:'Atrás do jogador', tv:'Câmera de TV', cima:'Visto de cima'};
 let VISTA = (() => { try { return localStorage.getItem(CH + '.vista') || '1p'; } catch(e){ return '1p'; } })();
 const tem3D = (() => { try { const c = document.createElement('canvas'); return !!window.THREE && !!(c.getContext('webgl') || c.getContext('experimental-webgl')); } catch(e){ return false; } })();
+/* qualidade do gráfico: auto (ajusta sozinho), leve ou normal */
+const QUALS = {auto:'Gráfico automático', leve:'Gráfico leve', normal:'Gráfico caprichado'};
+let QUAL = (() => { try { return localStorage.getItem(CH + '.qual') || 'auto'; } catch(e){ return 'auto'; } })();
+const fraco = (() => { try {
+  if (matchMedia('(pointer:coarse)').matches) return true;
+  if ((navigator.hardwareConcurrency || 4) <= 2 || (navigator.deviceMemory || 4) <= 2) return true;
+  const c = document.createElement('canvas'), gl = c.getContext('webgl'); if (!gl) return true;
+  const e = gl.getExtension('WEBGL_debug_renderer_info'), r = e ? String(gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '';
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return /swiftshader|llvmpipe|softpipe|basic render|gma|atom|mali-[24t]|adreno.*[34]\d\d|powervr|(^|[^u])hd graphics|radeon.*(hd [2-6]|r[2-5])|geforce (6|7|8|9|g[0-9])/i.test(r);
+} catch(e){ return true; } })();
+const leveAgora = () => QUAL === 'leve' || (QUAL === 'auto' && fraco);
+function trocarQual(){
+  QUAL = {auto:'leve', leve:'normal', normal:'auto'}[QUAL]; try { localStorage.setItem(CH + '.qual', QUAL); } catch(e){}
+  if (cena){ cena.liberar(); cena = null; }
+  JG.fps = {n:0, t:performance.now(), ruins:0}; montarVista(); toastJogo('⚙ ' + QUALS[QUAL]); atualizarHud(null);
+}
 const relativa = () => JG && JG.slot && (JG.vista === '1p' || JG.vista === 'atras');
 const angDif = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
@@ -149,8 +166,9 @@ function trocarVista(){
 function toastJogo(m){ const t = $('#tj'); if (!t) return; t.textContent = m; t.classList.remove('hidden'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 1600); }
 function montarVista(){
   const em3D = JG.vista !== 'cima';
-  if (em3D && !cena){ try { cena = new Cena3D($('#cv3'), JG.F); JG.elencoSujo = true; } catch(e){ console.error(e); JG.vista = 'cima'; return montarVista(); } }
-  $('#cv3').style.display = em3D ? 'block' : 'none';
+  if (em3D && !cena){ try { const v = $('#cv3'), nv = v.cloneNode(); v.replaceWith(nv); cena = new Cena3D(nv, JG.F, leveAgora()); JG.elencoSujo = true; } catch(e){ console.error(e); JG.vista = 'cima'; return montarVista(); } }
+  $('#cv3').style.display = em3D ? 'block' : 'none'; cv.style.display = em3D ? 'none' : 'block';
+  $('#mira').style.display = JG.vista === '1p' && JG.slot ? 'block' : 'none'; $('#seta').style.display = 'none';
   const aj = $('#ajuda'); if (aj) aj.innerHTML = ajudaTxt();
   const bo = $('#bt-olhar'); if (bo) bo.style.display = relativa() ? '' : 'none';
 }
@@ -165,11 +183,11 @@ function ajudaTxt(){
 function telaJogo(slot){
   pararJogo();
   const n = FUT.n;
-  JG = {slot, idx:slot ? M.slotsDe(n).indexOf(slot) : -1, F:M.FORM[n], camX:null, camY:null, msgId:null, msgAte:0, ultBola:null, vista:vistaInicial(slot), elencoSujo:true, yawPronto:false};
+  JG = {slot, idx:slot ? M.slotsDe(n).indexOf(slot) : -1, F:M.FORM[n], camX:null, camY:null, msgId:null, msgAte:0, ultBola:null, vista:vistaInicial(slot), elencoSujo:true, yawPronto:false, fps:{n:0, t:performance.now(), ruins:0}, tRender:0, tMini:0};
   YAW = slot && slot[0] === 'B' ? Math.PI : 0; YAW_ALVO = null;
   $('#topo').classList.add('hidden'); app.className = '';
   const toque = matchMedia('(pointer:coarse)').matches;
-  app.innerHTML = `<div class="jogo"><div class="placar" id="pl"></div><div class="palco" id="palco"><canvas id="cv3"></canvas><canvas id="cv"></canvas>
+  app.innerHTML = `<div class="jogo"><div class="placar" id="pl"></div><div class="palco" id="palco"><canvas id="cv3"></canvas><canvas id="cv"></canvas><canvas id="mini" width="170" height="112"></canvas><div id="mira"></div><div id="seta"><b>▶</b><span>BOLA</span></div>
     <div class="ajuda" id="ajuda"></div>
     ${slot ? `<div class="folego"><i id="folego"></i></div><div class="forca" id="forca"><i></i></div>
     <div class="toque ${toque ? 'on' : ''}" id="toque"><button class="bt-olhar" id="bt-olhar">👀 BOLA</button><div class="stick" id="stick"><i></i></div><div class="bts"><button class="bt-passe" id="bt-passe">PASSE</button><button class="bt-chute" id="bt-chute">CHUTE</button><button class="bt-corre" id="bt-corre">CORRER</button></div></div>` : ''}
@@ -200,9 +218,10 @@ function atualizarHud(antes){
   const el = $('#pl'); if (!el || !FUT) return;
   const A = FUT.times.A, B = FUT.times.B, pl = FUT.placar || {A:0, B:0};
   el.innerHTML = `<span class="tm"><i style="background:${A.cor}"></i>${M.esc(A.nome)}</span><span class="gols">${pl.A} × ${pl.B}</span><span class="tm">${M.esc(B.nome)}<i style="background:${B.cor}"></i></span><span class="rel">${mmss(FUT.rel || 0)}</span>
-    <span class="ctl"><button class="btn peq" id="j-vista" title="Trocar câmera (V)">🎥 Câmera</button><button class="btn peq" id="j-tela">⛶</button></span>`;
+    <span class="ctl"><button class="btn peq" id="j-vista" title="Trocar câmera (V)">🎥 Câmera</button><button class="btn peq" id="j-qual" title="${QUALS[QUAL]} (G)">⚙ ${{auto:'Auto', leve:'Leve', normal:'Caprichado'}[QUAL]}</button><button class="btn peq" id="j-tela">⛶</button></span>`;
   $('#j-tela').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); };
   $('#j-vista').onclick = e => { e.currentTarget.blur(); trocarVista(); };
+  $('#j-qual').onclick = e => { e.currentTarget.blur(); trocarQual(); };
   const m = FUT.msg;
   if (m && JG && m.id !== JG.msgId){ JG.msgId = m.id; JG.msg = m; JG.msgAte = performance.now() + (FUT.fase === 'fim' ? 1e9 : m.gol ? 3000 : 1500); if (antes) M.som(m.gol ? 'gol' : 'apito'); }
   if (FUT.fase === 'fim' && JG){ JG.msgAte = performance.now() + 1e9; if (antes && antes.fase !== 'fim') M.som('apito3'); }
@@ -260,6 +279,7 @@ function controles(){
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyL'){ ENT.sp = 1; enviarEntrada(true); }
     if (e.code === 'KeyC') olharBola();
     if (e.code === 'KeyV') trocarVista();
+    if (e.code === 'KeyG') trocarQual();
   };
   const ku = e => {
     TECLAS.delete(e.code);
@@ -316,13 +336,19 @@ function estadoEm(t){
 function quadro(){
   raf = requestAnimationFrame(quadro);
   if (!JG || !FUT) return;
-  const agoraQ = performance.now(), dt = Math.min(.05, (agoraQ - tUlt) / 1000); tUlt = agoraQ;
+  const agoraQ = performance.now();
+  /* no gráfico leve desenha no máximo 30 quadros por segundo */
+  if (leveAgora() && agoraQ - JG.tRender < 30) return;
+  const dt = Math.min(.05, (agoraQ - tUlt) / 1000); tUlt = agoraQ; JG.tRender = agoraQ;
   lerControles(dt);
-  const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
-  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)){ cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const F = JG.F, E = off === null ? null : estadoEm(Date.now() - off - 120), em3D = JG.vista !== 'cima' && cena;
-  if (!E){ ctx.fillStyle = '#1E5E2A'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.font = '700 18px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Esperando o apito…', w / 2, h / 2); return; }
+  medirFps(agoraQ);
+  const em3D = JG.vista !== 'cima' && cena;
+  const pal = $('#palco'), w = pal.clientWidth, h = pal.clientHeight, dpr = em3D ? 1 : (leveAgora() ? 1 : Math.min(1.5, devicePixelRatio || 1));
+  if (!em3D && (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr))){ cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); JG.dpr = dpr;
+  const F = JG.F, E = off === null ? null : estadoEm(Date.now() - off - 120);
+  if (!E){ if (em3D){ cv.style.display = 'block'; cv.width = w; cv.height = h; JG.esperando = true; } ctx.fillStyle = '#1E5E2A'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.font = '700 18px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Esperando o apito…', w / 2, h / 2); return; }
+  if (JG.esperando){ JG.esperando = false; cv.style.display = em3D ? 'none' : 'block'; }
   const ult = BUF[BUF.length - 1];
   /* na primeira foto da partida, olha para onde o jogador está virado */
   if (!JG.yawPronto && JG.idx >= 0 && ult.jogs[JG.idx]){ YAW = ult.jogs[JG.idx].a; JG.yawPronto = true; }
@@ -346,13 +372,11 @@ function quadro(){
   if (em3D){
     if (JG.elencoSujo){ cena.elenco(elenco()); JG.elencoSujo = false; }
     cena.desenhar(E, bola, {modo:JG.vista, eu:JG.idx, yaw:YAW, alvo:eu}, t);
-    ctx.clearRect(0, 0, w, h);
-    if (relativa()) setaBola3D(bola, eu, w, h);
-    if (JG.vista === '1p') mira(w, h);
+    setaBola3D(bola, eu, w, h);
   } else {
     desenhar2D(E, bola, eu, w, h, t);
   }
-  minimapa(E, bola, w, h);
+  if (agoraQ - JG.tMini > 90){ JG.tMini = agoraQ; minimapa(E, bola); }
   /* fôlego (estimativa local, igual à do juiz) */
   const fo = $('#folego'); if (fo && eu){
     const gasta = ENT.sp && (ENT.x || ENT.y) && ult.fase === 'jogo'; JG.fol = Math.max(0, Math.min(1, (JG.fol ?? 1) + (gasta ? -dt / 4.5 : dt / 9)));
@@ -366,18 +390,13 @@ function quadro(){
   else fx.className = 'faixa hidden';
   const rel = document.querySelector('#pl .rel'); if (rel) rel.textContent = mmss(FUT.rel || 0);
 }
-function mira(w, h){ ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(w / 2, h * .5, 7, 0, 7); ctx.stroke(); }
 /* seta na borda indicando para que lado está a bola */
 function setaBola3D(bola, eu, w, h){
-  const p = cena.naTela(bola); if (p.dentro) return;
+  const el = $('#seta'); if (!relativa()){ el.style.display = 'none'; return; }
+  const p = cena.naTela(bola); if (p.dentro){ el.style.display = 'none'; return; }
   const lado = eu ? Math.sign(angDif(Math.atan2(bola.y - eu.y, bola.x - eu.x), YAW)) || 1 : (p.x < w / 2 ? -1 : 1);
-  const x = lado < 0 ? 34 : w - 34, y = p.atras ? h * .32 : Math.max(70, Math.min(h * .42, p.y));
-  ctx.save(); ctx.translate(x, y); if (lado < 0) ctx.scale(-1, 1);
-  ctx.fillStyle = '#FDE047'; ctx.strokeStyle = '#111'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(-8, -18); ctx.lineTo(-8, 18); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.restore();
-  ctx.font = '800 13px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-  ctx.strokeText('BOLA', x, y + 34); ctx.fillText('BOLA', x, y + 34);
+  const y = p.atras ? h * .32 : Math.max(70, Math.min(h * .42, p.y));
+  el.style.display = 'block'; el.className = lado < 0 ? 'esq' : 'dir'; el.style.top = Math.round(y) + 'px';
 }
 function desenhar2D(E, bola, eu, w, h, t){
   const F = JG.F, deitado = w > h, vis = Math.min(F.L + 6, deitado ? 36 : 22), s = w / vis;
@@ -387,7 +406,7 @@ function desenhar2D(E, bola, eu, w, h, t){
   cy = F.W + 6 <= visH ? F.W / 2 : Math.max(visH / 2 - 3, Math.min(F.W + 3 - visH / 2, cy));
   JG.camX = JG.camX === null ? cx : JG.camX + (cx - JG.camX) * .12; JG.camY = JG.camY === null ? cy : JG.camY + (cy - JG.camY) * .12;
   const C = M.cam(s, w / 2 - JG.camX * s, h / 2 - JG.camY * s);
-  M.desenharCampo(ctx, C, F, w, h);
+  M.desenharCampoRapido(ctx, C, F, w, h, JG.dpr);
   const slots = M.slotsDe(FUT.n);
   E.jogs.map((p, i) => ({p, i})).filter(o => o.p).sort((a, b) => a.p.y - b.p.y).forEach(({p, i}) => {
     const sl = slots[i], T = FUT.times[sl[0]], j = (FUT.jog || {})[sl], gk = M.infoSlot(FUT.n, sl).gk;
@@ -399,18 +418,31 @@ function desenhar2D(E, bola, eu, w, h, t){
     ctx.save(); ctx.translate(w / 2 + Math.cos(ang) * r, h / 2 + Math.sin(ang) * r); ctx.rotate(ang); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -10); ctx.lineTo(-8, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
 }
-function minimapa(E, bola, w, h){
-  const F = JG.F, mw = Math.min(170, w * .3), s = mw / F.L, mh = F.W * s, x0 = w - mw - 10, y0 = 26;
-  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x0 - 3, y0 - 3, mw + 6, mh + 6);
-  ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, mw, mh);
-  ctx.beginPath(); ctx.moveTo(x0 + mw / 2, y0); ctx.lineTo(x0 + mw / 2, y0 + mh); ctx.stroke();
+function minimapa(E, bola){
+  const c = $('#mini'); if (!c) return; const x = c.getContext('2d'), F = JG.F, mw = c.width - 6, s = mw / F.L, mh = F.W * s, x0 = 3, y0 = 3;
+  if (c.height !== Math.round(mh + 6)) c.height = Math.round(mh + 6);
+  x.clearRect(0, 0, c.width, c.height);
+  x.fillStyle = 'rgba(0,0,0,.4)'; x.fillRect(0, 0, c.width, c.height);
+  x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 1; x.strokeRect(x0, y0, mw, mh);
+  x.beginPath(); x.moveTo(x0 + mw / 2, y0); x.lineTo(x0 + mw / 2, y0 + mh); x.stroke();
   const slots = M.slotsDe(FUT.n);
-  E.jogs.forEach((p, i) => { if (!p) return; ctx.fillStyle = i === JG.idx ? '#FDE047' : FUT.times[slots[i][0]].cor; ctx.beginPath(); ctx.arc(x0 + p.x * s, y0 + p.y * s, i === JG.idx ? 4 : 3, 0, 7); ctx.fill(); });
-  /* para onde estou olhando */
+  E.jogs.forEach((p, i) => { if (!p) return; x.fillStyle = i === JG.idx ? '#FDE047' : FUT.times[slots[i][0]].cor; x.beginPath(); x.arc(x0 + p.x * s, y0 + p.y * s, i === JG.idx ? 4 : 3, 0, 7); x.fill(); });
   const eu = JG.idx >= 0 && E.jogs[JG.idx];
-  if (eu && relativa()){ const ex = x0 + eu.x * s, ey = y0 + eu.y * s; ctx.fillStyle = 'rgba(253,224,71,.35)'; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.arc(ex, ey, 22, YAW - .6, YAW + .6); ctx.closePath(); ctx.fill(); }
-  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x0 + bola.x * s, y0 + bola.y * s, 2.5, 0, 7); ctx.fill();
+  if (eu && relativa()){ const ex = x0 + eu.x * s, ey = y0 + eu.y * s; x.fillStyle = 'rgba(253,224,71,.35)'; x.beginPath(); x.moveTo(ex, ey); x.arc(ex, ey, 22, YAW - .6, YAW + .6); x.closePath(); x.fill(); }
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(x0 + bola.x * s, y0 + bola.y * s, 2.5, 0, 7); x.fill();
 }
+/* mede a velocidade; no automático baixa a resolução (ou vai para a visão de cima) se estiver travando */
+function medirFps(agora){
+  const f = JG.fps; f.n++;
+  if (agora - f.t < 2000) return;
+  const fps = f.n * 1000 / (agora - f.t); f.n = 0; f.t = agora; JG.fpsAtual = fps; window.__fps = Math.round(fps) + (cena ? " esc " + cena.esc + (cena.leve ? " leve" : " normal") : " 2D");
+  if (QUAL !== 'auto' || !cena || JG.vista === 'cima') return;
+  const alvo = leveAgora() ? 26 : 40;
+  if (fps < alvo * .85 && cena.esc > .5){ cena.esc = Math.max(.5, +(cena.esc - .15).toFixed(2)); f.ruins = 0; }
+  else if (fps < 18 && cena.esc <= .5){ if (++f.ruins >= 2 && !JG.avisouLento){ JG.avisouLento = true; if (!cena.leve){ fraco_forcar(); } else { JG.vista = 'cima'; montarVista(); toastJogo('Computador lento: mudei para a visão de cima (V volta)'); } } }
+  else if (fps > alvo * 1.4 && cena.esc < (cena.leve ? .85 : Math.min(1.25, devicePixelRatio || 1))) cena.esc = +(cena.esc + .1).toFixed(2);
+}
+function fraco_forcar(){ QUAL = 'leve'; try { localStorage.setItem(CH + '.qual', 'auto'); } catch(e){} if (cena){ cena.liberar(); cena = null; } JG.avisouLento = false; JG.fps.ruins = 0; montarVista(); atualizarHud(null); toastJogo('Gráfico leve ligado para ficar mais rápido'); }
 
 /* ---------------- início ---------------- */
 (async () => {

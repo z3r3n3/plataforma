@@ -52,6 +52,20 @@ export function decodificar(s){
 export const cam = (s, ox, oy) => ({s, ox, oy, X:x => ox + x * s, Y:y => oy + y * s});
 
 /* ---------------- campo ---------------- */
+/* campo desenhado uma vez numa imagem e só copiado a cada quadro (bem mais leve) */
+const CACHE_CAMPO = {};
+export function desenharCampoRapido(ctx, C, F, w, h, dpr = 1){
+  const m = 6, sc = Math.min(C.s * dpr, 4000 / (F.L + 2 * m)), k = F.L + ':' + Math.round(sc * 4);
+  let c = CACHE_CAMPO[k];
+  if (!c){
+    Object.keys(CACHE_CAMPO).forEach(x => delete CACHE_CAMPO[x]);
+    c = document.createElement('canvas'); c.width = Math.round((F.L + 2 * m) * sc); c.height = Math.round((F.W + 2 * m) * sc);
+    desenharCampo(c.getContext('2d'), cam(sc, m * sc, m * sc), F, c.width, c.height);
+    CACHE_CAMPO[k] = c;
+  }
+  ctx.fillStyle = '#2E8B3A'; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(c, C.X(-m), C.Y(-m), (F.L + 2 * m) * C.s, (F.W + 2 * m) * C.s);
+}
 export function desenharCampo(ctx, C, F, w, h){
   ctx.fillStyle = '#2E8B3A'; ctx.fillRect(0, 0, w, h);
   const faixas = 14, fw = F.L / faixas;

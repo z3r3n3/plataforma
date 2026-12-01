@@ -439,11 +439,11 @@ function desenharPlacarNomes(){
 function quadro(){
   raf = requestAnimationFrame(quadro);
   const J = JOGO; if (!J) return;
-  const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(1.5, devicePixelRatio || 1);
   if (cv.width !== Math.round(w * dpr)){ cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const F = J.F, s = Math.min(w / (F.L + 6), h / (F.W + 5)), C = M.cam(s, (w - F.L * s) / 2, (h - F.W * s) / 2 + s * .6);
-  M.desenharCampo(ctx, C, F, w, h);
+  M.desenharCampoRapido(ctx, C, F, w, h, dpr);
   const t = performance.now() / 1000, zoom = Math.max(1, Math.min(1.9, 26 / s));
   [...J.jogs].filter(p => p.ativo).sort((a, c) => a.y - c.y).forEach(p => {
     const T = CFG[p.time], j = JOG[p.slot];

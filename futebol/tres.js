@@ -10,11 +10,11 @@ const ALT_GOL = 2.4, PROF_GOL = 1.8;
 const cache = new Map();
 const mat = cor => { if (!cache.has(cor)) cache.set(cor, new T.MeshLambertMaterial({color:cor})); return cache.get(cor); };
 
-function texCampo(F){
-  const m = 6, s = Math.min(16, 2048 / (F.L + 2 * m)), w = Math.round((F.L + 2 * m) * s), h = Math.round((F.W + 2 * m) * s);
+function texCampo(F, leve){
+  const m = 6, s = Math.min(leve ? 10 : 16, 2048 / (F.L + 2 * m)), w = Math.round((F.L + 2 * m) * s), h = Math.round((F.W + 2 * m) * s);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   M.desenharCampo(c.getContext('2d'), M.cam(s, m * s, m * s), F, w, h);
-  const t = new T.CanvasTexture(c); t.anisotropy = 8;
+  const t = new T.CanvasTexture(c); t.anisotropy = leve ? 1 : 4;
   return {t, w:F.L + 2 * m, h:F.W + 2 * m, m};
 }
 function texTexto(txt, opt = {}){
@@ -39,42 +39,55 @@ function sombra(){
   x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   return new T.MeshBasicMaterial({map:new T.CanvasTexture(c), transparent:true, depthWrite:false});
 }
-const caixa = (w, h, d, m) => new T.Mesh(new T.BoxGeometry(w, h, d), m);
+const GEO = new Map();
+const geo = (k, f) => { if (!GEO.has(k)) GEO.set(k, f()); return GEO.get(k); };
+const caixa = (w, h, d, m) => new T.Mesh(geo(`b${w},${h},${d}`, () => new T.BoxGeometry(w, h, d)), m);
+const MAT_VC = new T.MeshLambertMaterial({vertexColors:true});
+/* junta várias peças coloridas numa malha só (1 desenho em vez de vários) */
+function fundir(pecas){
+  const pos = [], nor = [], cor = [], mtx = new T.Matrix4(), c = new T.Color();
+  pecas.forEach(([g0, hex, x, y, z, rz = 0]) => {
+    const g = (g0.index ? g0.toNonIndexed() : g0.clone()); mtx.makeRotationZ(rz).setPosition(x, y, z); g.applyMatrix4(mtx);
+    c.set(hex); const P = g.attributes.position.array, N = g.attributes.normal.array;
+    for (let i = 0; i < P.length; i++){ pos.push(P[i]); nor.push(N[i]); }
+    for (let i = 0; i < P.length / 3; i++) cor.push(c.r, c.g, c.b);
+    g.dispose();
+  });
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new T.Float32BufferAttribute(cor, 3));
+  return new T.Mesh(g, MAT_VC);
+}
+const B = (w, h, d) => geo(`b${w},${h},${d}`, () => new T.BoxGeometry(w, h, d));
+const S = (r, a, b, fim = Math.PI) => geo(`s${r},${a},${b},${fim}`, () => new T.SphereGeometry(r, a, b, 0, Math.PI * 2, 0, fim));
+const CIL = (r1, r2, h, n) => geo(`c${r1},${r2},${h},${n}`, () => new T.CylinderGeometry(r1, r2, h, n));
 
-/* ---------- boneco 3D (frente = +X) ---------- */
-function boneco(o){
-  const g = new T.Group(), pele = mat(M.PELE[o.av.pele]), cab = mat(M.COR_CAB[o.av.cc]), cam = mat(o.cor), cal = mat(o.calcao), mei = mat(o.cor), chu = mat(M.CHUTEIRA[o.av.ch]);
-  const perna = lado => { const p = new T.Group(); p.position.set(0, .82, lado * .11);
-    const coxa = caixa(.17, .42, .17, pele); coxa.position.y = -.21; p.add(coxa);
-    const meia = caixa(.16, .38, .16, mei); meia.position.y = -.6; p.add(meia);
-    const pe = caixa(.28, .1, .15, chu); pe.position.set(.05, -.79, 0); p.add(pe); g.add(p); return p; };
-  const braco = lado => { const b = new T.Group(); b.position.set(0, 1.44, lado * .31);
-    const m1 = caixa(.13, .2, .13, cam); m1.position.y = -.1; b.add(m1);
-    const m2 = caixa(.11, .38, .11, pele); m2.position.y = -.38; b.add(m2); g.add(b); return b; };
+/* ---------- boneco 3D (frente = +X): corpo, 2 pernas e 2 braços ---------- */
+function boneco(o, leve){
+  const g = new T.Group(), pele = M.PELE[o.av.pele], cab = M.COR_CAB[o.av.cc], cam = o.cor, cal = o.calcao, chu = M.CHUTEIRA[o.av.ch];
+  const sa = leve ? 8 : 14, sb = leve ? 6 : 10;
+  const perna = lado => { const m = fundir([[B(.17, .42, .17), pele, 0, -.21, 0], [B(.16, .38, .16), cam, 0, -.6, 0], [B(.28, .1, .15), chu, .05, -.79, 0]]);
+    m.position.set(0, .82, lado * .11); g.add(m); return m; };
+  const braco = lado => { const m = fundir([[B(.13, .2, .13), cam, 0, -.1, 0], [B(.11, .38, .11), pele, 0, -.38, 0]]); m.position.set(0, 1.44, lado * .31); g.add(m); return m; };
   const pe1 = perna(-1), pe2 = perna(1), b1 = braco(-1), b2 = braco(1);
-  const short = caixa(.28, .24, .44, cal); short.position.y = .86; g.add(short);
-  const tronco = caixa(.28, .6, .5, cam); tronco.position.y = 1.18; g.add(tronco);
-  const pesc = caixa(.12, .08, .12, pele); pesc.position.y = 1.51; g.add(pesc);
-  const cabeca = new T.Mesh(new T.SphereGeometry(.17, 14, 10), pele); cabeca.position.y = 1.68; g.add(cabeca);
-  /* olhos para mostrar a frente */
-  [-1, 1].forEach(l => { const o2 = new T.Mesh(new T.SphereGeometry(.025, 6, 4), mat('#111')); o2.position.set(.155, 1.7, l * .06); g.add(o2); });
-  /* cabelo */
-  const capa = (esc = 1.07) => { const c = new T.Mesh(new T.SphereGeometry(.17 * esc, 14, 8, 0, Math.PI * 2, 0, Math.PI * .55), cab); c.position.y = 1.69; c.rotation.z = .25; g.add(c); return c; };
+  const corpo = [[B(.28, .24, .44), cal, 0, .86, 0], [B(.28, .6, .5), cam, 0, 1.18, 0], [B(.12, .08, .12), pele, 0, 1.51, 0], [S(.17, sa, sb), pele, 0, 1.68, 0]];
+  if (!leve) [-1, 1].forEach(l => corpo.push([S(.025, 5, 4), '#111111', .155, 1.7, l * .06]));
+  const capa = (e = 1.07) => corpo.push([S(.17 * e, sa, Math.max(4, sb - 2), Math.PI * .55), cab, 0, 1.69, 0, .25]);
   const k = o.av.cab;
   if (k === 0) capa(1.03);
   else if (k === 1) capa(1.1);
-  else if (k === 2){ const c = new T.Mesh(new T.SphereGeometry(.27, 14, 10), cab); c.position.set(-.04, 1.78, 0); g.add(c); }
-  else if (k === 3){ capa(1.08); const r = new T.Mesh(new T.CylinderGeometry(.05, .03, .32, 8), cab); r.position.set(-.21, 1.6, 0); r.rotation.z = -.35; g.add(r); }
-  else if (k === 4){ const m = caixa(.36, .1, .07, cab); m.position.y = 1.86; g.add(m); }
-  else if (k === 5){ capa(1.08); for (let i = -2; i <= 2; i++){ const r = new T.Mesh(new T.CylinderGeometry(.025, .02, .34, 6), cab); r.position.set(-.15, 1.52, i * .06); g.add(r); } }
-  /* número nas costas e no peito */
+  else if (k === 2) corpo.push([S(.27, sa, sb), cab, -.04, 1.78, 0]);
+  else if (k === 3){ capa(1.08); corpo.push([CIL(.05, .03, .32, 6), cab, -.21, 1.6, 0, -.35]); }
+  else if (k === 4) corpo.push([B(.36, .1, .07), cab, 0, 1.86, 0]);
+  else if (k === 5){ capa(1.08); for (let i = -2; i <= 2; i++) corpo.push([CIL(.025, .02, .34, 4), cab, -.15, 1.52, i * .06]); }
+  if (o.gk) [-1, 1].forEach(l => corpo.push([B(.14, .12, .14), '#F5F5F5', 0, 1.0, l * .31]));
+  g.add(fundir(corpo));
+  /* número nas costas (e no peito, no gráfico normal) */
   const num = String(o.av.num ?? '');
   if (num){
     const tx = texTexto(num, {f:90, w:128, h:128, cor:M.claro(o.cor) ? '#1F2937' : '#fff'}), mn = new T.MeshBasicMaterial({map:tx.t, transparent:true});
-    const tras = new T.Mesh(new T.PlaneGeometry(.38, .38), mn); tras.position.set(-.142, 1.2, 0); tras.rotation.y = -Math.PI / 2; g.add(tras);
-    const frente = new T.Mesh(new T.PlaneGeometry(.16, .16), mn); frente.position.set(.142, 1.32, .12); frente.rotation.y = Math.PI / 2; g.add(frente);
+    const tras = new T.Mesh(geo('p.38', () => new T.PlaneGeometry(.38, .38)), mn); tras.position.set(-.142, 1.2, 0); tras.rotation.y = -Math.PI / 2; g.add(tras);
+    if (!leve){ const frente = new T.Mesh(geo('p.16', () => new T.PlaneGeometry(.16, .16)), mn); frente.position.set(.142, 1.32, .12); frente.rotation.y = Math.PI / 2; g.add(frente); }
   }
-  if (o.gk){ [-1, 1].forEach(l => { const lu = caixa(.14, .12, .14, mat('#F5F5F5')); lu.position.set(0, 1.0, l * .31); g.add(lu); }); }
   /* nome em cima da cabeça */
   const tx = texTexto(o.nome, {f:44, fundo:o.eu ? 'rgba(253,224,71,.95)' : 'rgba(17,24,39,.72)', cor:o.eu ? '#111' : '#fff'});
   const et = new T.Sprite(new T.SpriteMaterial({map:tx.t, depthTest:false, transparent:true, sizeAttenuation:false})); et.scale.set(.04 * tx.ar, .04, 1); et.position.y = 2.25; et.renderOrder = 5; g.add(et);
@@ -82,15 +95,16 @@ function boneco(o){
 }
 
 export class Cena3D {
-  constructor(canvas, F){
+  constructor(canvas, F, leve){
+    this.leve = !!leve; this.esc = leve ? .7 : Math.min(1.25, devicePixelRatio || 1);
     this.F = F; this.cv = canvas;
-    const r = this.r = new T.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
-    r.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); r.setClearColor('#8EC9F0');
-    const s = this.s = new T.Scene(); s.fog = new T.Fog('#8EC9F0', F.L * .9, F.L * 2.2);
+    const r = this.r = new T.WebGLRenderer({canvas, antialias:!leve, powerPreference:'high-performance'});
+    r.setPixelRatio(this.esc); r.setClearColor('#8EC9F0');
+    const s = this.s = new T.Scene(); if (!leve) s.fog = new T.Fog('#8EC9F0', F.L * .9, F.L * 2.2);
     this.c = new T.PerspectiveCamera(70, 1, .1, 600);
     s.add(new T.HemisphereLight('#ffffff', '#3a6b35', .75)); const sol = new T.DirectionalLight('#fff', .55); sol.position.set(30, 60, 20); s.add(sol);
     /* gramado e campo */
-    const tc = texCampo(F), chao = new T.Mesh(new T.PlaneGeometry(tc.w, tc.h), new T.MeshLambertMaterial({map:tc.t}));
+    const tc = texCampo(F, leve), chao = new T.Mesh(new T.PlaneGeometry(tc.w, tc.h), new T.MeshLambertMaterial({map:tc.t}));
     chao.rotation.x = -Math.PI / 2; chao.position.set(F.L / 2, 0, F.W / 2); s.add(chao);
     const fora = new T.Mesh(new T.PlaneGeometry(F.L * 6, F.W * 6), mat('#2a7a34')); fora.rotation.x = -Math.PI / 2; fora.position.set(F.L / 2, -.02, F.W / 2); s.add(fora);
     /* placas de publicidade e arquibancada simples */
@@ -98,7 +112,7 @@ export class Cena3D {
     const mg = tc.m - .6;
     [[F.L / 2, -mg, F.L + 2 * mg, 0], [F.L / 2, F.W + mg, F.L + 2 * mg, 0], [-mg, F.W / 2, F.W + 2 * mg, 1], [F.L + mg, F.W / 2, F.W + 2 * mg, 1]].forEach(([x, z, comp, rot], i) => {
       const p = caixa(comp, .9, .12, i % 2 ? placa2 : placa); p.position.set(x, .45, z); p.rotation.y = rot ? Math.PI / 2 : 0; s.add(p);
-      if (i === 1) return;   /* lado da câmera de TV fica sem arquibancada */
+      if (i === 1 || leve) return;   /* lado da câmera de TV fica sem arquibancada; gráfico leve não tem */
       for (let d = 0; d < 6; d++){ const a = caixa(rot ? comp : comp + d * 4, .9, 2, d % 2 ? arq : arq2); const off = 3 + d * 2, sinal = (i === 0 || i === 2) ? -1 : 1;
         a.position.set(rot ? x + sinal * off : x, .45 + d * .9, rot ? z : z + sinal * off); a.rotation.y = rot ? Math.PI / 2 : 0; s.add(a); }
     });
@@ -109,16 +123,16 @@ export class Cena3D {
       const poste = (x, z) => { const m = new T.Mesh(new T.CylinderGeometry(.07, .07, ALT_GOL, 10), branco); m.position.set(x, ALT_GOL / 2, z); g.add(m); };
       poste(gx, z0); poste(gx, z1);
       const tv = new T.Mesh(new T.CylinderGeometry(.07, .07, F.gol + .14, 10), branco); tv.rotation.x = Math.PI / 2; tv.position.set(gx, ALT_GOL, F.W / 2); g.add(tv);
-      const pts = [], fx = gx + d * PROF_GOL;
-      for (let z = z0; z <= z1 + .01; z += .4){ pts.push(gx, ALT_GOL, z, fx, ALT_GOL * .7, z, fx, ALT_GOL * .7, z, fx, 0, z); }
-      for (let y = 0; y <= ALT_GOL * .7 + .01; y += .4){ pts.push(fx, y, z0, fx, y, z1); }
-      for (let x = 0; x <= PROF_GOL + .01; x += .4){ const yy = ALT_GOL - (ALT_GOL * .3) * x / PROF_GOL; pts.push(gx + d * x, 0, z0, gx + d * x, yy, z0, gx + d * x, 0, z1, gx + d * x, yy, z1, gx + d * x, yy, z0, gx + d * x, yy, z1); }
-      for (let y = 0; y <= ALT_GOL; y += .4){ const xx = y > ALT_GOL * .7 ? PROF_GOL * (ALT_GOL - y) / (ALT_GOL * .3) : PROF_GOL; pts.push(gx, y, z0, gx + d * xx, y, z0, gx, y, z1, gx + d * xx, y, z1); }
+      const pts = [], fx = gx + d * PROF_GOL, pa = leve ? .8 : .4;
+      for (let z = z0; z <= z1 + .01; z += pa){ pts.push(gx, ALT_GOL, z, fx, ALT_GOL * .7, z, fx, ALT_GOL * .7, z, fx, 0, z); }
+      for (let y = 0; y <= ALT_GOL * .7 + .01; y += pa){ pts.push(fx, y, z0, fx, y, z1); }
+      for (let x = 0; x <= PROF_GOL + .01; x += pa){ const yy = ALT_GOL - (ALT_GOL * .3) * x / PROF_GOL; pts.push(gx + d * x, 0, z0, gx + d * x, yy, z0, gx + d * x, 0, z1, gx + d * x, yy, z1, gx + d * x, yy, z0, gx + d * x, yy, z1); }
+      for (let y = 0; y <= ALT_GOL; y += pa){ const xx = y > ALT_GOL * .7 ? PROF_GOL * (ALT_GOL - y) / (ALT_GOL * .3) : PROF_GOL; pts.push(gx, y, z0, gx + d * xx, y, z0, gx, y, z1, gx + d * xx, y, z1); }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pts, 3)); g.add(new T.LineSegments(geo, rede));
       s.add(g);
     });
     /* bola */
-    this.bola = new T.Mesh(new T.SphereGeometry(.2, 18, 12), new T.MeshLambertMaterial({map:texBola()})); s.add(this.bola);
+    this.bola = new T.Mesh(new T.SphereGeometry(.2, leve ? 10 : 18, leve ? 8 : 12), new T.MeshLambertMaterial({map:texBola()})); s.add(this.bola);
     this.matSombra = sombra();
     this.sBola = new T.Mesh(new T.PlaneGeometry(.6, .6), this.matSombra); this.sBola.rotation.x = -Math.PI / 2; this.sBola.position.y = .01; s.add(this.sBola);
     this.bonecos = []; this.chaves = [];
@@ -130,16 +144,16 @@ export class Cena3D {
       const k = o ? JSON.stringify(o) : '';
       if (this.chaves[i] === k) return;
       this.chaves[i] = k;
-      if (this.bonecos[i]){ this.s.remove(this.bonecos[i].g); this.s.remove(this.bonecos[i].sb); }
+      if (this.bonecos[i]){ const v = this.bonecos[i]; v.g.traverse(m => { if (m.material === MAT_VC) m.geometry.dispose(); }); this.s.remove(v.g); this.s.remove(v.sb); }
       if (!o){ this.bonecos[i] = null; return; }
-      const b = boneco(o); b.sb = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), this.matSombra); b.sb.rotation.x = -Math.PI / 2; b.sb.position.y = .012;
-      this.s.add(b.g); this.s.add(b.sb); this.bonecos[i] = b;
+      const b = boneco(o, this.leve); b.sb = new T.Mesh(geo('p1.1', () => new T.PlaneGeometry(1.1, 1.1)), this.matSombra); b.sb.rotation.x = -Math.PI / 2; b.sb.position.y = .012;
+      this.s.add(b.g); if (!this.leve) this.s.add(b.sb); this.bonecos[i] = b;
     });
   }
   /* E: estado interpolado; vista: {modo:'1p'|'atras'|'tv', eu, yaw, alvo} */
   desenhar(E, bola, vista, t){
     const w = this.cv.clientWidth, h = this.cv.clientHeight;
-    if (this.w !== w || this.h !== h){ this.w = w; this.h = h; this.r.setSize(w, h, false); this.c.aspect = w / h; this.c.fov = w < h ? 82 : 68; this.c.updateProjectionMatrix(); }
+    if (this.w !== w || this.h !== h || this.escAplic !== this.esc){ this.w = w; this.h = h; this.escAplic = this.esc; this.r.setPixelRatio(this.esc); this.r.setSize(w, h, false); this.c.aspect = w / h; this.c.fov = w < h ? 82 : 68; this.c.updateProjectionMatrix(); }
     E.jogs.forEach((p, i) => {
       const b = this.bonecos[i]; if (!b) return;
       b.g.visible = !!p && !(vista.modo === '1p' && i === vista.eu);
@@ -180,5 +194,5 @@ export class Cena3D {
     const atras = v.z > 1;
     return {x:(v.x + 1) / 2 * this.w, y:(1 - v.y) / 2 * this.h, atras, dentro:!atras && Math.abs(v.x) < 1 && Math.abs(v.y) < 1};
   }
-  liberar(){ this.r.dispose(); }
+  liberar(){ try { this.r.forceContextLoss(); } catch(e){} this.r.dispose(); }
 }

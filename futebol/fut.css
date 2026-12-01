@@ -103,3 +103,11 @@ button,input,select{font:inherit;color:inherit}
   .bts button{width:70px;height:70px}.bt-chute{width:88px!important;height:88px!important}
   .stick{width:130px;height:130px}
 }
+
+/* visão 3D: minimapa, mira e seta da bola ficam fora do 3D (mais leve) */
+#mini{position:absolute;right:10px;top:26px;left:auto;bottom:auto;width:170px;height:auto;border-radius:4px;pointer-events:none}
+#mira{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #ffffffb0;border-radius:50%;pointer-events:none;display:none}
+#seta{position:absolute;display:none;pointer-events:none;text-align:center;color:#fff;font:800 13px system-ui;text-shadow:0 0 3px #000,0 0 3px #000;transform:translateY(-50%)}
+#seta b{display:block;font-size:38px;line-height:1;color:#FDE047;-webkit-text-stroke:2px #111}
+#seta.dir{right:12px}#seta.esq{left:12px}#seta.esq b{transform:scaleX(-1)}
+@media (max-width:760px){#mini{width:120px}}
