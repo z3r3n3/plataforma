@@ -73,10 +73,12 @@ button,input,select{font:inherit;color:inherit}
 .bts{position:absolute;right:18px;bottom:22px;display:grid;grid-template-columns:auto auto;gap:12px;pointer-events:auto}
 .bts button{width:84px;height:84px;border-radius:50%;border:3px solid #fff;font:800 15px var(--titulo);color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
 .bt-chute{background:#DC2626cc;grid-row:span 2;width:104px!important;height:104px!important;align-self:center}
-.bt-passe{background:#2563EBcc}.bt-corre{background:#16A34Acc}
+.bt-passe{background:#2563EBcc}
+.bt-olhar{position:absolute;left:30px;bottom:186px;pointer-events:auto;border:2px solid #fff;border-radius:20px;background:#0009;color:#fff;font:800 14px var(--titulo);padding:7px 12px;touch-action:none}
+#palco:fullscreen,#palco canvas{cursor:crosshair}.bt-corre{background:#16A34Acc}
 .forca{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:200px;height:14px;border-radius:8px;background:#0006;overflow:hidden;display:none}
 .forca i{display:block;height:100%;background:linear-gradient(90deg,#FDE047,#EF4444);width:0}
-.ajuda{position:absolute;left:10px;top:8px;background:#0008;color:#fff;font-size:13px;border-radius:10px;padding:6px 10px;pointer-events:none}
+.ajuda{position:absolute;left:10px;top:8px;max-width:calc(100% - 210px);background:#0008;color:#fff;font-size:13px;border-radius:10px;padding:6px 10px;pointer-events:none}
 .folego{position:absolute;right:10px;top:8px;width:120px;height:10px;border-radius:6px;background:#0006;overflow:hidden}
 .folego i{display:block;height:100%;background:#22C55E}
 

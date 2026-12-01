@@ -94,7 +94,7 @@ function telaLobby(){
           <label class="campo-f">Duração<select id="l-dur">${[3, 4, 6, 8, 10, 15].map(m => `<option value="${m}" ${CFG.dur === m ? 'selected' : ''}>${m} minutos</option>`).join('')}</select></label>
           <label class="campo-f">Posições vazias<select id="l-bots"><option value="1" ${CFG.bots ? 'selected' : ''}>robô joga</option><option value="0" ${CFG.bots ? '' : 'selected'}>ficam vazias</option></select></label>
           <button class="btn pri grande" id="l-ir" style="flex:0 0 auto">▶ Começar partida</button></div>
-        <p class="mini" style="margin-top:6px">Dica: deixe esta tela no projetor. Os estudantes jogam com as setas (ou WASD), <b>Espaço</b> para chutar (segure para mais força), <b>E</b> para passar e <b>Shift</b> para correr. No celular aparecem botões.</p></div></div>
+        <p class="mini" style="margin-top:6px">Dica: deixe esta tela no projetor. Cada estudante joga em <b>1ª pessoa</b>: <b>W</b> anda, <b>A/D</b> (ou o mouse) gira, <b>Espaço</b> chuta (segure para mais força), <b>E</b> passa, <b>Shift</b> corre, <b>C</b> vira para a bola e <b>V</b> troca a câmera (atrás do jogador, TV ou de cima). No celular aparecem botões e é só arrastar a tela para olhar em volta.</p></div></div>
     <div class="times" id="l-times"></div>
     <p style="margin-top:14px"><button class="btn" id="l-fechar">Encerrar sala</button> <button class="btn" id="l-novo">Mudar formato ou times</button></p>`;
   $('#l-dur').onchange = e => { CFG.dur = +e.target.value; gravar(); R.update('salas/' + PIN + '/fut', {dur:CFG.dur, rel:CFG.dur * 60}).catch(() => {}); };
@@ -158,7 +158,7 @@ function comecar(){
 }
 function atualizarHumanos(){
   if (!JOGO) return;
-  JOGO.jogs.forEach(p => { const u = SLOTS[p.slot] || null; if (u !== p.uid){ p.uid = u; p.kc = null; p.pc = null; p.ix = p.iy = 0; } p.ativo = !!u || CFG.bots; });
+  JOGO.jogs.forEach(p => { const u = SLOTS[p.slot] || null; if (u !== p.uid){ p.uid = u; p.kc = null; p.pc = null; p.ix = p.iy = 0; p.yaw = null; } p.ativo = !!u || CFG.bots; });
   desenharPlacarNomes();
 }
 function lerComandos(){
@@ -167,6 +167,7 @@ function lerComandos(){
     const v = e.i.split(',').map(Number); if (v.length < 6) return;
     let ix = (v[0] || 0) / 100, iy = (v[1] || 0) / 100; const m = Math.hypot(ix, iy); if (m > 1){ ix /= m; iy /= m; }
     p.ix = ix; p.iy = iy; p.sprint = !!v[5];
+    p.yaw = v.length > 6 && v[6] >= 0 ? v[6] * Math.PI / 180 : null;   /* 1ª pessoa: o jogador olha para onde a câmera aponta */
     if (p.kc === null) p.kc = v[2]; else if (v[2] !== p.kc){ p.kc = v[2]; p.querChutar = Math.max(0, Math.min(9, v[3])) / 9; }
     if (p.pc === null) p.pc = v[4]; else if (v[4] !== p.pc){ p.pc = v[4]; p.querPassar = true; }
   });
@@ -328,7 +329,8 @@ function fisica(dt){
     p.folego = Math.max(0, Math.min(1, p.folego + (spr ? -dt / 4.5 : dt / 9)));
     p.x += p.vx * dt; p.y += p.vy * dt;
     p.x = Math.max(-1, Math.min(F.L + 1, p.x)); p.y = Math.max(-1.2, Math.min(F.W + 1.2, p.y));
-    if (m > .12){ const alvo = Math.atan2(iy, ix), d = angDif(alvo, p.a); p.a += Math.max(-14 * dt, Math.min(14 * dt, d)); }
+    if (p.uid && p.yaw != null) p.a = p.yaw;
+    else if (m > .12){ const alvo = Math.atan2(iy, ix), d = angDif(alvo, p.a); p.a += Math.max(-14 * dt, Math.min(14 * dt, d)); }
     p.corre = Math.hypot(p.vx, p.vy) > .8; p.sprintV = spr;
   });
   /* encontrão entre jogadores */
