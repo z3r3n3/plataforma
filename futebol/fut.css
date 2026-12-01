@@ -1,0 +1,103 @@
+:root{
+  --fundo:#0F2E1A;--papel:#FFFFFF;--borda:#D9E5D6;--tinta:#13251A;--suave:#5B6B60;
+  --mata:#14532D;--mata2:#1F7A45;--ipe:#F5B700;--terra:#9A3412;
+  --titulo:'Baloo 2','Trebuchet MS',system-ui,sans-serif;
+  --texto:'Atkinson Hyperlegible','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--texto);font-size:16px;line-height:1.45;color:var(--tinta);background:var(--fundo);-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:var(--titulo);line-height:1.1;margin:0}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--ipe);outline-offset:2px}
+.mini{font-size:13px;color:var(--suave)}
+.hidden{display:none!important}
+.btn{border:2px solid var(--borda);background:#fff;border-radius:12px;padding:8px 16px;font-weight:700;cursor:pointer;color:var(--tinta)}
+.btn:hover{border-color:var(--mata2)}
+.btn.pri{background:var(--mata2);border-color:var(--mata2);color:#fff}
+.btn.ipe{background:var(--ipe);border-color:var(--ipe);color:#1F2937}
+.btn.grande{font-size:20px;padding:12px 24px;border-radius:16px}
+.btn.peq{padding:4px 10px;font-size:14px;border-radius:10px}
+.btn:disabled{opacity:.5;cursor:default}
+.topo{display:flex;align-items:center;gap:12px;padding:8px 16px;color:#fff;background:#0B2414;flex-wrap:wrap}
+.topo a{color:#fff;text-decoration:none;font-weight:700;opacity:.85}
+.topo h1{font-size:22px;flex:1}
+.cartao{background:var(--papel);border-radius:20px;padding:18px;box-shadow:0 6px 24px #0004}
+.pagina{max-width:1180px;margin:0 auto;padding:16px}
+.campo-f{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:15px}
+.campo-f input,.campo-f select{border:2px solid var(--borda);border-radius:12px;padding:8px 10px;font-weight:400;background:#fff}
+.linha{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.linha>*{flex:1;min-width:150px}
+.cores{display:flex;gap:6px;flex-wrap:wrap}
+.cores button{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px var(--borda);cursor:pointer;padding:0}
+.cores button.on{box-shadow:0 0 0 3px var(--tinta)}
+.erro{color:#B91C1C;font-weight:700}
+
+/* lobby do professor */
+.pin-grande{background:#fff;border-radius:20px;padding:14px 22px;text-align:center}
+.pin-grande .pin{font:800 64px/1 var(--titulo);letter-spacing:.12em;color:var(--mata)}
+.times{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.time{border-radius:18px;padding:12px;background:#fff;border-top:10px solid var(--cor,#999)}
+.time h2{font-size:24px;display:flex;align-items:center;gap:8px}
+.slot{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:12px;margin:4px 0;background:#F4F7F3}
+.slot .sig{font:800 13px var(--titulo);background:var(--cor,#999);color:var(--cor-t,#fff);border-radius:8px;padding:2px 6px;min-width:38px;text-align:center}
+.slot .quem{flex:1;font-weight:700}
+.slot.livre .quem{color:var(--suave);font-weight:400}
+.slot canvas{width:28px;height:34px}
+.slot button{border:none;background:none;cursor:pointer;color:#B91C1C;font-weight:800}
+.slot.pegar{cursor:pointer;border:2px dashed transparent}
+.slot.pegar:hover{border-color:var(--mata2);background:#E7F4EA}
+.slot.meu{background:#FEF9C3;outline:3px solid #EAB308}
+.slot.ocupado{opacity:.7}
+
+/* partida */
+.jogo{position:fixed;inset:0;background:#1E5E2A;display:flex;flex-direction:column}
+.placar{display:flex;align-items:center;justify-content:center;gap:12px;padding:6px 10px;background:#0B2414;color:#fff;font-family:var(--titulo);flex-wrap:wrap}
+.placar .tm{display:flex;align-items:center;gap:8px;font-size:22px;font-weight:800}
+.placar .tm i{width:18px;height:18px;border-radius:5px;border:2px solid #fff;display:inline-block}
+.placar .gols{font-size:30px;font-weight:800;background:#ffffff1f;border-radius:10px;padding:0 14px}
+.placar .rel{font-size:20px;background:#000;border-radius:8px;padding:0 10px;font-variant-numeric:tabular-nums;min-width:70px;text-align:center}
+.placar .ctl{position:absolute;right:10px;display:flex;gap:6px}
+.palco{flex:1;position:relative;overflow:hidden}
+.palco canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.faixa{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:#000c;color:#fff;font:800 clamp(28px,7vw,90px)/1.05 var(--titulo);padding:16px 36px;border-radius:24px;text-align:center;pointer-events:none;white-space:nowrap}
+.faixa small{display:block;font:700 clamp(14px,2.6vw,28px) var(--texto);margin-top:6px;opacity:.9}
+.faixa.gol{background:linear-gradient(135deg,#EAB308,#F97316);color:#1F2937;animation:pulo .5s ease-out}
+@keyframes pulo{from{transform:translate(-50%,-50%) scale(.3)}to{transform:translate(-50%,-50%) scale(1)}}
+
+/* controles de toque */
+.toque{position:absolute;inset:auto 0 0 0;height:46%;pointer-events:none;display:none}
+.toque.on{display:block}
+.stick{position:absolute;left:24px;bottom:24px;width:150px;height:150px;border-radius:50%;background:#ffffff26;border:3px solid #ffffff55;pointer-events:auto;touch-action:none}
+.stick i{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border-radius:50%;background:#ffffffb0}
+.bts{position:absolute;right:18px;bottom:22px;display:grid;grid-template-columns:auto auto;gap:12px;pointer-events:auto}
+.bts button{width:84px;height:84px;border-radius:50%;border:3px solid #fff;font:800 15px var(--titulo);color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+.bt-chute{background:#DC2626cc;grid-row:span 2;width:104px!important;height:104px!important;align-self:center}
+.bt-passe{background:#2563EBcc}.bt-corre{background:#16A34Acc}
+.forca{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:200px;height:14px;border-radius:8px;background:#0006;overflow:hidden;display:none}
+.forca i{display:block;height:100%;background:linear-gradient(90deg,#FDE047,#EF4444);width:0}
+.ajuda{position:absolute;left:10px;top:8px;background:#0008;color:#fff;font-size:13px;border-radius:10px;padding:6px 10px;pointer-events:none}
+.folego{position:absolute;right:10px;top:8px;width:120px;height:10px;border-radius:6px;background:#0006;overflow:hidden}
+.folego i{display:block;height:100%;background:#22C55E}
+
+/* vestiário (estudante) */
+.vest{display:grid;grid-template-columns:300px 1fr;gap:16px}
+.prev{text-align:center}
+.prev canvas{width:240px;height:300px;background:linear-gradient(#E0F2FE,#BBF7D0);border-radius:18px}
+.opcoes h3{font-size:16px;margin:10px 0 4px;color:var(--mata)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{border:2px solid var(--borda);background:#fff;border-radius:999px;padding:4px 12px;cursor:pointer;font-weight:700}
+.chips button.on{border-color:var(--mata2);background:#E7F4EA}
+.chips button.cor{width:32px;height:32px;padding:0;border-radius:50%}
+.chips button.cor.on{box-shadow:0 0 0 3px var(--tinta)}
+.num{display:flex;align-items:center;gap:8px}
+.num input{width:80px;border:2px solid var(--borda);border-radius:10px;padding:6px;font:800 20px var(--titulo);text-align:center}
+@media (max-width:760px){
+  .vest{grid-template-columns:1fr}
+  .times{grid-template-columns:1fr}
+  .pin-grande .pin{font-size:48px}
+  .placar .tm{font-size:16px}.placar .gols{font-size:22px}
+  .placar .ctl{position:static}
+  .bts button{width:70px;height:70px}.bt-chute{width:88px!important;height:88px!important}
+  .stick{width:130px;height:130px}
+}

@@ -80,6 +80,7 @@ async function entrar(){
   try{
     const sala=await R.get('salas/'+pin);
     if(!sala||!sala.dono){ b.disabled=false; b.textContent='Entrar no jogo →'; return erro('Sala não encontrada. Confira o PIN na tela do professor.'); }
+    if(sala.tipo==='futebol'){ location.href='../futebol/jogar.html?pin='+pin+'&nome='+encodeURIComponent(nome)+(new URLSearchParams(location.search).has('teste')?'&teste=1':''); return; }
     const igual=Object.entries(sala.entrada||{}).find(([u,j])=>u!==R.uid && j.nome.toLocaleLowerCase('pt-BR')===nome.toLocaleLowerCase('pt-BR'));
     if(igual){ b.disabled=false; b.textContent='Entrar no jogo →'; return erro('Já tem alguém com esse nome na sala. Acrescente a inicial do sobrenome.'); }
     await R.set('salas/'+pin+'/entrada/'+R.uid, {nome, em:TS});

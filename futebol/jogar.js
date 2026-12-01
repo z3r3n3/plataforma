@@ -1,0 +1,312 @@
+/* =========================================================
+   FUTEBOL DA TURMA — tela do estudante
+   Manda só os comandos (direção, chute, passe, corrida) e desenha
+   o que o computador do professor calcula.
+   ========================================================= */
+import {conectar, TS} from '../quiz/rede.js';
+import * as M from './motor.js';
+
+const $ = s => document.querySelector(s), app = $('#app');
+const P = new URLSearchParams(location.search), CH = 'futebol.aluno.v1';
+let R, PIN = null, NOME = '', AV = lerAv(), FUT = null, MEU = null, ouvintes = [];
+function lerAv(){ try { const a = JSON.parse(localStorage.getItem(CH + '.av')); if (a) return M.limparAv(a); } catch(e){} return M.avPadrao(); }
+function gravarAv(){ try { localStorage.setItem(CH + '.av', JSON.stringify(AV)); } catch(e){} }
+const calcao = cor => M.claro(cor) ? '#1F2937' : '#FFFFFF';
+const calcaoGol = cor => M.claro(cor) ? '#1F2937' : (cor === '#EAB308' ? '#7C3AED' : '#EAB308');
+const toast = m => { const t = document.createElement('div'); t.className = 'faixa'; t.style.cssText = 'top:auto;bottom:24px;font-size:18px;padding:10px 18px;position:fixed'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); };
+
+/* ---------------- entrar ---------------- */
+function telaEntrar(msg){
+  pararTudo();
+  app.className = 'pagina';
+  app.innerHTML = `<section class="cartao" style="max-width:440px;margin:20px auto"><h2>Entrar na partida</h2>
+    ${msg ? `<p class="erro">${M.esc(msg)}</p>` : ''}
+    <label class="campo-f" style="margin-top:10px">Seu nome<input id="e-nome" maxlength="14" value="${M.esc(P.get('nome') || NOME || '')}" autocomplete="off"></label>
+    <label class="campo-f" style="margin-top:10px">PIN da sala<input id="e-pin" inputmode="numeric" maxlength="7" value="${M.esc(P.get('pin') || '')}" style="font:800 24px var(--titulo);letter-spacing:.15em"></label>
+    <p id="e-erro" class="erro"></p><button class="btn pri grande" id="e-ir" style="width:100%">Entrar ➔</button></section>`;
+  $('#e-ir').onclick = entrar;
+  [$('#e-nome'), $('#e-pin')].forEach(i => i.onkeydown = e => { if (e.key === 'Enter') entrar(); });
+}
+async function entrar(){
+  const nome = $('#e-nome').value.replace(/\s+/g, ' ').trim().slice(0, 14), pin = $('#e-pin').value.replace(/\D/g, '');
+  const erro = m => $('#e-erro').textContent = m;
+  if (nome.length < 2) return erro('Digite seu nome.');
+  if (pin.length !== 6) return erro('O PIN tem 6 números.');
+  if (!R) return erro('Ainda conectando… tente de novo.');
+  $('#e-ir').disabled = true;
+  try {
+    const sala = await R.get('salas/' + pin);
+    if (!sala || !sala.dono) throw {msg:'Sala não encontrada. Confira o PIN na tela do professor.'};
+    if (sala.tipo !== 'futebol'){ location.href = '../quiz/jogar.html?pin=' + pin + (P.has('teste') ? '&teste=1' : ''); return; }
+    const igual = Object.entries(sala.entrada || {}).find(([u, j]) => u !== R.uid && String(j.nome).toLowerCase() === nome.toLowerCase());
+    if (igual) throw {msg:'Já tem alguém com esse nome. Acrescente a inicial do sobrenome.'};
+    const minha = (sala.entrada || {})[R.uid];
+    await R.set('salas/' + pin + '/entrada/' + R.uid, {nome, em:TS, av:AV, pos:minha && minha.pos || '', pt:minha && minha.pt || 0});
+    PIN = pin; NOME = nome;
+    try { sessionStorage.setItem(CH, JSON.stringify({pin, nome})); } catch(e){}
+    naSala();
+  } catch(e){ $('#e-ir').disabled = false; erro(e.msg || 'Não consegui entrar. Verifique a internet.'); }
+}
+function pararTudo(){ ouvintes.forEach(f => { try { f(); } catch(e){} }); ouvintes = []; pararJogo(); }
+function naSala(){
+  pararTudo();
+  ouvintes.push(R.on('salas/' + PIN + '/fut', v => { const antes = FUT; FUT = v; mudouFut(antes); }));
+  ouvintes.push(R.on('salas/' + PIN + '/dono', v => { if (!v){ try { sessionStorage.removeItem(CH); } catch(e){} fim('O professor encerrou a sala. Valeu pelo jogo! 👋'); } }));
+  ouvintes.push(R.on('salas/' + PIN + '/entrada/' + R.uid, v => { if (!v && PIN){ try { sessionStorage.removeItem(CH); } catch(e){} telaEntrar('Você saiu da sala. Entre de novo se quiser.'); } }));
+}
+function fim(msg){ pararTudo(); app.className = 'pagina'; $('#topo').classList.remove('hidden'); app.innerHTML = `<section class="cartao" style="max-width:440px;margin:20px auto;text-align:center"><div style="font-size:60px">🏁</div><h2>${M.esc(msg)}</h2><p><button class="btn pri" id="f-de">Entrar em outra sala</button></p></section>`; $('#f-de').onclick = () => { PIN = null; telaEntrar(); }; }
+
+function meuSlot(){ if (!FUT || !FUT.slots) return null; return Object.keys(FUT.slots).find(s => FUT.slots[s] === R.uid) || null; }
+function mudouFut(antes){
+  if (!FUT) return;
+  const slot = meuSlot(), noJogo = ['jogo', 'pausa', 'fim'].includes(FUT.fase);
+  if (noJogo){
+    if (slot){ if (!JG || JG.slot !== slot) return telaJogo(slot); return atualizarHud(antes); }
+    if (JG && JG.slot){ pararJogo(); return telaVest(); }      /* o professor tirou da posição */
+    if (JG) return atualizarHud(antes);                          /* assistindo */
+  } else if (JG){ pararJogo(); return telaVest(); }
+  if (!$('#vest')) return telaVest();
+  desenharPosicoes(); desenharPrev();
+}
+
+/* ---------------- vestiário: personalizar e escolher posição ---------------- */
+function telaVest(){
+  $('#topo').classList.remove('hidden'); app.className = 'pagina';
+  const chips = (k, lista) => lista.map((n, i) => `<button data-k="${k}" data-v="${i}" class="${AV[k] === i ? 'on' : ''}">${n}</button>`).join('');
+  const cores = (k, lista) => lista.map((c, i) => `<button class="cor ${AV[k] === i ? 'on' : ''}" data-k="${k}" data-v="${i}" style="background:${c}"></button>`).join('');
+  app.innerHTML = `<div class="vest" id="vest">
+    <section class="cartao prev"><canvas id="prev" width="480" height="600"></canvas><p class="mini" id="eu-pos" style="margin-top:6px"></p>
+      ${FUT && ['jogo', 'pausa', 'fim'].includes(FUT.fase) ? '<button class="btn" id="v-assistir">👀 Assistir a partida</button>' : ''}</section>
+    <section class="cartao opcoes"><h2>Monte o seu jogador</h2>
+      <h3>Cor da pele</h3><div class="chips">${cores('pele', M.PELE)}</div>
+      <h3>Cabelo</h3><div class="chips">${chips('cab', M.CABELO)}</div>
+      <h3>Cor do cabelo</h3><div class="chips">${cores('cc', M.COR_CAB)}</div>
+      <h3>Chuteira</h3><div class="chips">${cores('ch', M.CHUTEIRA)}</div>
+      <h3>Número da camisa</h3><div class="num"><button class="btn" data-num="-1">−</button><input id="v-num" type="number" min="0" max="99" value="${AV.num}"><button class="btn" data-num="1">+</button></div>
+      <h2 style="margin-top:18px">Escolha a sua posição</h2><p class="mini">Toque numa posição livre. Quem escolhe primeiro fica com ela!</p>
+      <div class="times" id="v-times"></div></section></div>`;
+  app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { AV[b.dataset.k] = +b.dataset.v; app.querySelectorAll(`[data-k="${b.dataset.k}"]`).forEach(x => x.classList.toggle('on', x === b)); mudouAv(); });
+  app.querySelectorAll('[data-num]').forEach(b => b.onclick = () => { AV.num = Math.max(0, Math.min(99, AV.num + +b.dataset.num)); $('#v-num').value = AV.num; mudouAv(); });
+  $('#v-num').oninput = e => { AV.num = Math.max(0, Math.min(99, +e.target.value || 0)); mudouAv(); };
+  const va = $('#v-assistir'); if (va) va.onclick = () => telaJogo(null);
+  desenharPosicoes(); desenharPrev();
+}
+let tAv = null, PEDIDO = null;
+function mudouAv(){ gravarAv(); desenharPrev(); clearTimeout(tAv); tAv = setTimeout(() => R.update('salas/' + PIN + '/entrada/' + R.uid, {av:AV}).catch(() => {}), 300); }
+function desenharPrev(){
+  const c = $('#prev'); if (!c || !FUT) return;
+  const slot = meuSlot(), T = slot ? FUT.times[slot[0]] : {cor:'#9CA3AF'};
+  const gk = slot && M.infoSlot(FUT.n, slot).gk;
+  M.desenharFrente(c.getContext('2d'), c.width, c.height, AV, gk ? calcaoGol(T.cor) : T.cor, calcao(T.cor), NOME);
+  $('#eu-pos').innerHTML = slot ? `Você é <b>${M.infoSlot(FUT.n, slot).nome}</b> do <b>${M.esc(T.nome)}</b>.${FUT.fase === 'lobby' ? ' Aguarde o professor começar.' : ''}` : 'Escolha uma posição para jogar.';
+}
+function desenharPosicoes(){
+  const el = $('#v-times'); if (!el || !FUT) return;
+  if (PEDIDO && FUT.slots && FUT.slots[PEDIDO]){ if (FUT.slots[PEDIDO] !== R.uid){ const j = (FUT.jog || {})[PEDIDO]; toast(`${j ? j.nome : 'Alguém'} escolheu primeiro! Escolha outra posição.`); } PEDIDO = null; }
+  const meu = meuSlot();
+  const html = ['A', 'B'].map(t => { const T = FUT.times[t];
+    return `<div class="time" style="--cor:${T.cor};--cor-t:${M.claro(T.cor) ? '#1F2937' : '#fff'};box-shadow:0 0 0 2px #0001"><h2 style="font-size:20px">${M.esc(T.nome)}</h2>
+      ${M.FORM[FUT.n].pos.map((f, i) => { const s = t + i, j = (FUT.jog || {})[s], dono = (FUT.slots || {})[s];
+        const cl = dono === R.uid ? 'meu' : dono ? 'ocupado' : 'pegar livre';
+        return `<div class="slot ${cl}" ${dono ? '' : `data-pos="${s}" role="button" tabindex="0"`}><span class="sig">${f[0]}</span><span class="quem">${dono === R.uid ? '⭐ Você' : j ? M.esc(j.nome) : 'livre'}</span><span class="mini">${f[1]}</span></div>`; }).join('')}
+      ${meu && meu[0] === t ? '<button class="btn peq" id="v-sair-pos" style="margin-top:4px">Deixar a posição</button>' : ''}</div>`; }).join('');
+  if (html === el.dataset.html) return; el.dataset.html = html; el.innerHTML = html;
+  el.querySelectorAll('[data-pos]').forEach(b => b.onclick = () => { PEDIDO = b.dataset.pos; R.update('salas/' + PIN + '/entrada/' + R.uid, {pos:b.dataset.pos, pt:TS}).catch(() => toast('Sem conexão.')); b.querySelector('.quem').textContent = 'pedindo…'; });
+  const sp = $('#v-sair-pos'); if (sp) sp.onclick = () => R.update('salas/' + PIN + '/entrada/' + R.uid, {pos:'', pt:TS}).catch(() => {});
+}
+
+/* =========================================================
+   PARTIDA
+   ========================================================= */
+let JG = null;
+const BUF = [];
+let off = null, raf = null, cv, ctx;
+const ENT = {x:0, y:0, kc:0, kp:0, pc:0, sp:0}, TECLAS = new Set();
+let carga = null, ultEnv = '', ultEnvT = 0;
+
+function telaJogo(slot){
+  pararJogo();
+  const n = FUT.n;
+  JG = {slot, idx:slot ? M.slotsDe(n).indexOf(slot) : -1, F:M.FORM[n], camX:null, camY:null, msgId:null, msgAte:0, ultBola:null};
+  $('#topo').classList.add('hidden'); app.className = '';
+  const toque = matchMedia('(pointer:coarse)').matches;
+  app.innerHTML = `<div class="jogo"><div class="placar" id="pl"></div><div class="palco" id="palco"><canvas id="cv"></canvas>
+    ${slot ? `<div class="ajuda" id="ajuda">${toque ? '' : 'Setas/WASD: mover · <b>Espaço</b>: chutar (segure = mais forte) · <b>E</b>: passar · <b>Shift</b>: correr'}</div><div class="folego"><i id="folego"></i></div>
+    <div class="forca" id="forca"><i></i></div>
+    <div class="toque ${toque ? 'on' : ''}" id="toque"><div class="stick" id="stick"><i></i></div><div class="bts"><button class="bt-passe" id="bt-passe">PASSE</button><button class="bt-chute" id="bt-chute">CHUTE</button><button class="bt-corre" id="bt-corre">CORRER</button></div></div>`
+      : `<div class="ajuda">👀 Assistindo · <button class="btn peq" id="v-volta" style="pointer-events:auto">Escolher posição</button></div>`}
+    <div id="faixa" class="faixa hidden"></div></div></div>`;
+  cv = $('#cv'); ctx = cv.getContext('2d');
+  const vv = $('#v-volta'); if (vv){ vv.parentElement.style.pointerEvents = 'auto'; vv.onclick = () => { pararJogo(); telaVest(); }; }
+  atualizarHud(null);
+  if (slot) controles();
+  BUF.length = 0; off = null;
+  ouvintes.push(JG.offS = R.on('salas/' + PIN + '/s', v => { if (!v) return; const d = M.decodificar(v); if (!d) return; const agora = Date.now(), amostra = agora - d.t;
+    off = off === null || amostra < off ? amostra : off + (amostra - off) * .02; BUF.push(d); while (BUF.length > 20) BUF.shift(); }));
+  pedirTelaAcesa();
+  raf = requestAnimationFrame(quadro);
+}
+function pararJogo(){
+  cancelAnimationFrame(raf); raf = null;
+  if (JG && JG.offS){ JG.offS(); ouvintes = ouvintes.filter(f => f !== JG.offS); }
+  if (JG && JG.limpar) JG.limpar();
+  JG = null;
+}
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function atualizarHud(antes){
+  const el = $('#pl'); if (!el || !FUT) return;
+  const A = FUT.times.A, B = FUT.times.B, pl = FUT.placar || {A:0, B:0};
+  el.innerHTML = `<span class="tm"><i style="background:${A.cor}"></i>${M.esc(A.nome)}</span><span class="gols">${pl.A} × ${pl.B}</span><span class="tm">${M.esc(B.nome)}<i style="background:${B.cor}"></i></span><span class="rel">${mmss(FUT.rel || 0)}</span>
+    <span class="ctl"><button class="btn peq" id="j-tela">⛶</button></span>`;
+  $('#j-tela').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); };
+  const m = FUT.msg;
+  if (m && JG && m.id !== JG.msgId){ JG.msgId = m.id; JG.msg = m; JG.msgAte = performance.now() + (FUT.fase === 'fim' ? 1e9 : m.gol ? 3000 : 1500); if (antes) M.som(m.gol ? 'gol' : 'apito'); }
+  if (FUT.fase === 'fim' && JG){ JG.msgAte = performance.now() + 1e9; if (antes && antes.fase !== 'fim') M.som('apito3'); }
+}
+
+/* ----- controles ----- */
+function enviarEntrada(forcar){
+  const s = `${Math.round(ENT.x * 100)},${Math.round(ENT.y * 100)},${ENT.kc},${ENT.kp},${ENT.pc},${ENT.sp}`, agora = performance.now();
+  if (!forcar && s === ultEnv && agora - ultEnvT < 1500) return;
+  if (!forcar && agora - ultEnvT < 60) return;
+  ultEnv = s; ultEnvT = agora;
+  R.update('salas/' + PIN + '/entrada/' + R.uid, {i:s}).catch(() => {});
+}
+function dirTeclado(){
+  let x = 0, y = 0;
+  if (TECLAS.has('ArrowLeft') || TECLAS.has('KeyA')) x--; if (TECLAS.has('ArrowRight') || TECLAS.has('KeyD')) x++;
+  if (TECLAS.has('ArrowUp') || TECLAS.has('KeyW')) y--; if (TECLAS.has('ArrowDown') || TECLAS.has('KeyS')) y++;
+  const m = Math.hypot(x, y); return m ? [x / m, y / m] : [0, 0];
+}
+function iniciarCarga(){ if (carga === null) carga = performance.now(); }
+function soltarChute(){ if (carga === null) return; const f = Math.min(1, (performance.now() - carga) / 900); carga = null; ENT.kc = (ENT.kc + 1) % 1000; ENT.kp = Math.round(f * 9); enviarEntrada(true); M.som('chute'); }
+function passe(){ ENT.pc = (ENT.pc + 1) % 1000; enviarEntrada(true); }
+function controles(){
+  const kd = e => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    TECLAS.add(e.code);
+    if (e.code === 'Space' || e.code === 'KeyK') iniciarCarga();
+    if (e.code === 'KeyE' || e.code === 'KeyJ' || e.code === 'KeyX') passe();
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyL'){ ENT.sp = 1; }
+    const [x, y] = dirTeclado(); ENT.x = x; ENT.y = y; enviarEntrada();
+  };
+  const ku = e => {
+    TECLAS.delete(e.code);
+    if (e.code === 'Space' || e.code === 'KeyK') soltarChute();
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyL') ENT.sp = 0;
+    const [x, y] = dirTeclado(); ENT.x = x; ENT.y = y; enviarEntrada();
+  };
+  const blur = () => { TECLAS.clear(); ENT.x = ENT.y = 0; ENT.sp = 0; carga = null; enviarEntrada(true); };
+  addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur);
+  /* toque */
+  const st = $('#stick'), bola = st.querySelector('i'); let idS = null;
+  const mover = e => { const r = st.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, R0 = r.width / 2;
+    let dx = (e.clientX - cx) / R0, dy = (e.clientY - cy) / R0; const m = Math.hypot(dx, dy); if (m > 1){ dx /= m; dy /= m; }
+    bola.style.transform = `translate(${dx * R0 * .6}px,${dy * R0 * .6}px)`; const k = Math.hypot(dx, dy) < .18 ? 0 : 1; ENT.x = dx * k; ENT.y = dy * k; enviarEntrada(); };
+  st.addEventListener('pointerdown', e => { idS = e.pointerId; st.setPointerCapture(e.pointerId); mover(e); });
+  st.addEventListener('pointermove', e => { if (e.pointerId === idS) mover(e); });
+  const solta = e => { if (e.pointerId !== idS) return; idS = null; bola.style.transform = ''; ENT.x = ENT.y = 0; enviarEntrada(true); };
+  st.addEventListener('pointerup', solta); st.addEventListener('pointercancel', solta);
+  const bc = $('#bt-chute'), bp = $('#bt-passe'), br = $('#bt-corre');
+  bc.addEventListener('pointerdown', e => { e.preventDefault(); bc.setPointerCapture(e.pointerId); iniciarCarga(); });
+  bc.addEventListener('pointerup', e => { e.preventDefault(); soltarChute(); }); bc.addEventListener('pointercancel', () => soltarChute());
+  bp.addEventListener('pointerdown', e => { e.preventDefault(); passe(); });
+  br.addEventListener('pointerdown', e => { e.preventDefault(); br.setPointerCapture(e.pointerId); ENT.sp = 1; enviarEntrada(true); });
+  const rs = () => { ENT.sp = 0; enviarEntrada(true); }; br.addEventListener('pointerup', rs); br.addEventListener('pointercancel', rs);
+  const hb = setInterval(() => enviarEntrada(), 500);
+  JG.limpar = () => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); clearInterval(hb); ENT.x = ENT.y = 0; ENT.sp = 0; enviarEntrada(true); };
+}
+let wake = null;
+async function pedirTelaAcesa(){ try { if ('wakeLock' in navigator && !wake) wake = await navigator.wakeLock.request('screen'); } catch(e){} }
+
+/* ----- desenho com interpolação ----- */
+function estadoEm(t){
+  if (!BUF.length) return null;
+  let a = BUF[0], b = null;
+  for (let i = 0; i < BUF.length; i++){ if (BUF[i].t <= t) a = BUF[i]; else { b = BUF[i]; break; } }
+  if (!b || a === b) return a;
+  const k = Math.max(0, Math.min(1, (t - a.t) / Math.max(1, b.t - a.t))), L = (x, y) => x + (y - x) * k;
+  const la = (x, y) => { let d = y - x; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return x + d * k; };
+  return {fase:b.fase, dono:k < .5 ? a.dono : b.dono, bola:{x:L(a.bola.x, b.bola.x), y:L(a.bola.y, b.bola.y), z:L(a.bola.z, b.bola.z)},
+    jogs:b.jogs.map((q, i) => { const p = a.jogs[i]; if (!q || !p) return q; return {x:L(p.x, q.x), y:L(p.y, q.y), a:la(p.a, q.a), corre:q.corre, sprint:q.sprint, chute:q.chute}; })};
+}
+function quadro(){
+  raf = requestAnimationFrame(quadro);
+  if (!JG || !FUT) return;
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)){ cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const F = JG.F, E = off === null ? null : estadoEm(Date.now() - off - 120);
+  if (!E){ ctx.fillStyle = '#1E5E2A'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.font = '700 18px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Esperando o apito…', w / 2, h / 2); return; }
+  const ult = BUF[BUF.length - 1];
+  /* meu jogador: mais perto do "agora" para responder rápido */
+  let eu = null;
+  if (JG.idx >= 0 && E.jogs[JG.idx] && ult.jogs[JG.idx]){
+    const u = ult.jogs[JG.idx], parado = ult.fase !== 'jogo';
+    const ext = parado ? 0 : .12, vel = (ENT.sp ? 8.3 : 6.2);
+    eu = {x:u.x + ENT.x * vel * ext, y:u.y + ENT.y * vel * ext, a:(ENT.x || ENT.y) ? Math.atan2(ENT.y, ENT.x) : u.a, corre:u.corre || !!(ENT.x || ENT.y), sprint:u.sprint, chute:u.chute};
+    JG.suave = JG.suave ? {x:JG.suave.x + (eu.x - JG.suave.x) * .35, y:JG.suave.y + (eu.y - JG.suave.y) * .35} : {x:eu.x, y:eu.y};
+    eu.x = JG.suave.x; eu.y = JG.suave.y;
+    E.jogs[JG.idx] = eu;
+  }
+  /* bola: se é minha, desenha junto do meu pé */
+  let bola = E.bola;
+  if (eu && ult.dono === JG.idx) bola = {x:eu.x + Math.cos(eu.a) * .85, y:eu.y + Math.sin(eu.a) * .85, z:0};
+  if (JG.ultBola){ const v = Math.hypot(ult.bola.x - JG.ultBola.x, ult.bola.y - JG.ultBola.y); if (v > 1.6 && JG.ultBolaT !== ult.t && ult.dono < 0 && JG.ultDono >= 0) M.som('chute'); }
+  if (JG.ultBolaT !== ult.t){ JG.ultBola = ult.bola; JG.ultBolaT = ult.t; JG.ultDono = ult.dono; }
+  /* câmera */
+  const deitado = w > h, vis = Math.min(F.L + 6, deitado ? 36 : 22), s = w / vis;
+  const alvo = eu || bola, visH = h / s;
+  let cx = alvo.x, cy = alvo.y;
+  cx = F.L + 6 <= vis ? F.L / 2 : Math.max(vis / 2 - 3, Math.min(F.L + 3 - vis / 2, cx));
+  cy = F.W + 6 <= visH ? F.W / 2 : Math.max(visH / 2 - 3, Math.min(F.W + 3 - visH / 2, cy));
+  JG.camX = JG.camX === null ? cx : JG.camX + (cx - JG.camX) * .12; JG.camY = JG.camY === null ? cy : JG.camY + (cy - JG.camY) * .12;
+  const C = M.cam(s, w / 2 - JG.camX * s, h / 2 - JG.camY * s);
+  M.desenharCampo(ctx, C, F, w, h);
+  const t = performance.now() / 1000, slots = M.slotsDe(FUT.n);
+  E.jogs.map((p, i) => ({p, i})).filter(o => o.p).sort((a, b) => a.p.y - b.p.y).forEach(({p, i}) => {
+    const sl = slots[i], T = FUT.times[sl[0]], j = (FUT.jog || {})[sl], gk = M.infoSlot(FUT.n, sl).gk;
+    M.desenharJogador(ctx, C, p, {cor:gk ? calcaoGol(T.cor) : T.cor, gk, eu:i === JG.idx, av:j ? j.av : {pele:(sl.charCodeAt(1) * 7) % 5, cab:(sl.charCodeAt(1) * 3) % 6, cc:sl.charCodeAt(1) % 4, ch:0, num:+sl.slice(1) + 1}, nome:j ? j.nome : '🤖'}, t);
+  });
+  M.desenharBola(ctx, C, bola, t);
+  /* seta para a bola quando ela está fora da tela */
+  const bx = C.X(bola.x), by = C.Y(bola.y);
+  if (bx < 0 || bx > w || by < 0 || by > h){ const ang = Math.atan2(by - h / 2, bx - w / 2), r = Math.min(w, h) / 2 - 26;
+    ctx.save(); ctx.translate(w / 2 + Math.cos(ang) * r, h / 2 + Math.sin(ang) * r); ctx.rotate(ang); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -10); ctx.lineTo(-8, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+  minimapa(E, bola, w, h);
+  /* fôlego (estimativa local, igual à do juiz) */
+  const fo = $('#folego'); if (fo && eu){ const dtq = Math.min(.05, (performance.now() - (JG.tq || performance.now())) / 1000); JG.tq = performance.now();
+    const gasta = ENT.sp && (ENT.x || ENT.y) && ult.fase === 'jogo'; JG.fol = Math.max(0, Math.min(1, (JG.fol ?? 1) + (gasta ? -dtq / 4.5 : dtq / 9)));
+    fo.style.width = JG.fol * 100 + '%'; fo.style.background = JG.fol < .25 ? '#F87171' : ''; }
+  /* força do chute */
+  const fz = $('#forca'); if (fz){ if (carga !== null){ fz.style.display = 'block'; fz.firstElementChild.style.width = Math.min(100, (performance.now() - carga) / 9) + '%'; } else fz.style.display = 'none'; }
+  /* faixa */
+  const fx = $('#faixa');
+  if (ult.fase === 'pausa'){ fx.className = 'faixa'; fx.innerHTML = '⏸ Pausa'; }
+  else if (JG.msg && performance.now() < JG.msgAte){ const [a, b] = String(JG.msg.txt).split('|'); fx.className = 'faixa' + (JG.msg.gol || FUT.fase === 'fim' ? ' gol' : ''); fx.innerHTML = M.esc(a) + (b ? `<small>${M.esc(b)}</small>` : ''); }
+  else fx.className = 'faixa hidden';
+  const rel = document.querySelector('#pl .rel'); if (rel) rel.textContent = mmss(FUT.rel || 0);
+}
+function minimapa(E, bola, w, h){
+  const F = JG.F, mw = Math.min(170, w * .3), s = mw / F.L, mh = F.W * s, x0 = w - mw - 10, y0 = 26;
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x0 - 3, y0 - 3, mw + 6, mh + 6);
+  ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, mw, mh);
+  ctx.beginPath(); ctx.moveTo(x0 + mw / 2, y0); ctx.lineTo(x0 + mw / 2, y0 + mh); ctx.stroke();
+  const slots = M.slotsDe(FUT.n);
+  E.jogs.forEach((p, i) => { if (!p) return; ctx.fillStyle = i === JG.idx ? '#FDE047' : FUT.times[slots[i][0]].cor; ctx.beginPath(); ctx.arc(x0 + p.x * s, y0 + p.y * s, i === JG.idx ? 4 : 3, 0, 7); ctx.fill(); });
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x0 + bola.x * s, y0 + bola.y * s, 2.5, 0, 7); ctx.fill();
+}
+
+/* ---------------- início ---------------- */
+(async () => {
+  telaEntrar();
+  try {
+    R = await conectar();
+    R.aoConectar(v => { $('#con').textContent = v ? 'conectado' : 'reconectando…'; });
+    let g = null; try { g = JSON.parse(sessionStorage.getItem(CH)); } catch(e){}
+    if (g && g.pin){ const minha = await R.get('salas/' + g.pin + '/entrada/' + R.uid); if (minha){ PIN = g.pin; NOME = g.nome; if (minha.av) AV = M.limparAv(minha.av); return naSala(); } }
+    if (P.get('pin') && P.get('nome')) entrar();
+  } catch(e){ app.innerHTML = '<section class="cartao"><h2>Sem conexão</h2><p>Verifique a internet e recarregue a página.</p></section>'; }
+})();
