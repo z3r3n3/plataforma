@@ -101,7 +101,7 @@ async function carregarProva(){
   $('#quem').textContent = NOME;
   app.innerHTML = '<p class="carregando">Abrindo as questões…</p>';
   const B = await banco(INF.disc, INF.ano);
-  Q = INF.qs.map(id => B.mapa[id]).filter(Boolean);
+  Q = INF.qs.map(id => (INF.qx && INF.qx[id]) || B.mapa[id]).filter(Boolean);   /* qx: questões criadas pelo professor */
   const meu = (await R.get(`saeb/a/${PIN}/r/${AID}`)) || {};
   RESP = meu.r || {}; ENTREGUE = !!meu.fim;
   if (!meu.ini && !ENTREGUE) R.set(`saeb/a/${PIN}/r/${AID}/ini`, TS).catch(()=>{});

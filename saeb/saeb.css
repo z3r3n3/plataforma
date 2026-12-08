@@ -160,3 +160,17 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
 .proj-pct em{font-style:normal;font-weight:700;font-size:15px;color:var(--indigo)}
 .proj-nav{display:flex;justify-content:center;gap:12px;margin:16px 0 6px}
 .proj .alt:not(.certa):hover,.corr-vivo .alt:not(.certa):not(.errada):not(.marcada):hover{border-color:var(--linha)}
+
+/* ---------- editor de questões do professor ---------- */
+.nq-bloco{display:flex;gap:8px;align-items:flex-start;margin:0 0 8px}
+.nq-bloco textarea{min-height:0;flex:1;resize:vertical;line-height:1.45}
+.nq-bloco img{flex:1;max-width:100%;max-height:320px;object-fit:contain;border:2px dashed var(--linha2);border-radius:10px;background:#fff;padding:4px}
+.nq-ctl{display:flex;flex-direction:column;gap:4px}
+.nq-alt{display:flex;gap:8px;align-items:flex-start;margin:0 0 8px;padding:6px;border:2px solid transparent;border-radius:12px}
+.nq-alt.certa{border-color:var(--ok);background:var(--ok-f)}
+.nq-alt textarea{min-height:0;resize:vertical}
+.nq-L{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--linha2);background:#EEF0FA;color:var(--indigo);font:800 18px var(--titulo);cursor:pointer}
+.nq-L.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.nq-aimg{display:flex;gap:8px;align-items:center;margin-top:6px}
+.nq-aimg img{max-width:220px;max-height:140px;border:1px solid var(--linha2);border-radius:8px}
+.ck-linha{display:flex;gap:8px;align-items:center;margin:8px 0;font-weight:700}

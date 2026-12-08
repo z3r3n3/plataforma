@@ -1,8 +1,24 @@
 /* =========================================================
    AVALIAÇÃO SAEB — painel do professor
    ========================================================= */
-import { rede, msgErro, limpar, esc, banco, gabaritosBase, matriz, descTexto, ordD, enunciadoHtml, alternativaHtml, blocos,
+import { rede, msgErro, limpar, esc, banco as bancoBase, gabaritosBase, imgSrc, matriz, descTexto, ordD, enunciadoHtml, alternativaHtml, blocos,
   gerarPin, gerarCad, gerarChave, gerarSenha, TS, DISC, TIPOS, faixa, FAIXA_TXT, pct, consolidar, respostasDe } from './comum.js';
+
+/* banco oficial + questões criadas pelo professor (saeb/c/<cad>/qp) */
+async function banco(disc, ano){
+  const B = await bancoBase(disc, ano);
+  const meus = Object.values(D.qp || {}).filter(q => q && q.id && q.d === disc && +q.a === +ano).sort((a, b) => (b.criada || 0) - (a.criada || 0));
+  if (!meus.length) return B;
+  const mapa = Object.assign({}, B.mapa); meus.forEach(q => mapa[q.id] = q);
+  return {lista:[...meus, ...B.lista], mapa};
+}
+/* questões de uma prova já liberada: usa a cópia guardada na prova (info.qx) */
+async function bancoDaProva(inf){
+  const B = await banco(inf.disc, inf.ano);
+  if (!inf.qx) return B;
+  return {lista:B.lista, mapa:Object.assign({}, B.mapa, inf.qx)};
+}
+const semGab = q => { const c = Object.assign({}, q); delete c.g; return c; };
 
 const $ = s => document.querySelector(s), app = $('#app');
 const LS = 'saeb.prof.v1';
@@ -12,7 +28,7 @@ let NOVA = null;           // aplicação em montagem
 let RES = {tid:'', disc:'mat', pins:null};
 let BQ = {chave:'mat5', desc:'', st:'todas', busca:'', pag:0};
 const toast = m => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2800); };
-const modal = (h, larga) => { const c = $('#modal-c'); c.innerHTML = h; c.classList.toggle('larga', !!larga); $('#modal').classList.remove('hidden'); };
+const modal = (h, larga) => { const c = $('#modal-c'); c.onpaste = null; c.oninput = null; c.innerHTML = h; c.classList.toggle('larga', !!larga); $('#modal').classList.remove('hidden'); };
 const fecharModal = () => { $('#modal').classList.add('hidden'); if (desligarApl) { desligarApl(); desligarApl = null; } };
 const lerLS = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch(e){ return {}; } };
 const gravarLS = o => { try { localStorage.setItem(LS, JSON.stringify(Object.assign(lerLS(), o))); } catch(e){} };
@@ -20,8 +36,8 @@ const dataBR = t => t ? new Date(t).toLocaleDateString('pt-BR') : '';
 const turmas = () => Object.entries(D.turmas || {}).map(([tid, t]) => ({tid, ...t})).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 const alunosDe = tid => Object.entries((D.alunos || {})[tid] || {}).map(([aid, a]) => ({aid, ...a})).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 const apls = () => Object.entries(D.apl || {}).map(([pin, a]) => ({pin, ...a})).sort((a, b) => (b.criada||0) - (a.criada||0));
-const gabDe = qid => (D.gab && D.gab[qid] && D.gab[qid].g) || (GB[qid] && GB[qid].g) || null;
-const origemGab = qid => (D.gab && D.gab[qid] && D.gab[qid].g) ? 'prof' : (GB[qid] ? (GB[qid].o === 'sugerido' ? 'sug' : 'base') : null);
+const gabDe = qid => (D.gab && D.gab[qid] && D.gab[qid].g) || (D.qp && D.qp[qid] && D.qp[qid].g) || (GB[qid] && GB[qid].g) || null;
+const origemGab = qid => (D.gab && D.gab[qid] && D.gab[qid].g) || (D.qp && D.qp[qid]) ? 'prof' : (GB[qid] ? (GB[qid].o === 'sugerido' ? 'sug' : 'base') : null);
 const descDe = q => (D.gab && D.gab[q.id] && D.gab[q.id].desc) || q.desc;
 const desligada = q => !!(D.gab && D.gab[q.id] && D.gab[q.id].off);
 const usavel = q => !q.prob && !desligada(q);
@@ -147,7 +163,7 @@ async function poolDe(disc, ano){
 }
 async function novaApl(){
   const t = turmas().find(x => x.tid === TSEL) || turmas()[0];
-  NOVA = {tid:t.tid, disc:'mat', tipo:'diag', porD:2, sel:new Set(), qs:null, titulo:''};
+  NOVA = {tid:t.tid, disc:'mat', tipo:'diag', porD:2, sel:new Set(), qs:null, titulo:'', meus:true};
   ABA = 'apl'; desenhar();
 }
 async function desenharMontagem(){
@@ -163,6 +179,7 @@ async function desenharMontagem(){
         <label>Tipo<select id="m-tipo">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${N.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
         <label style="max-width:170px">Questões por descritor<select id="m-por">${[1,2,3,4,5].map(n => `<option ${N.porD===n?'selected':''}>${n}</option>`).join('')}</select></label></div>
       <p class="mini">Diagnóstica e simulado: o estudante só vê o resultado quando você liberar a correção. Treino: ele vê se acertou a cada questão.</p>
+      ${pool.some(q => q.prof) ? `<label class="ck-linha"><input type="checkbox" id="m-meus" ${N.meus?'checked':''}> Usar primeiro as questões que eu criei (${pool.filter(q => q.prof).length} neste banco)</label>` : ''}
       <div class="linha" style="align-items:center"><h3 style="flex:1">Descritores · ${M.nome}</h3><button class="btn peq" data-a="m-todos">Marcar todos</button><button class="btn peq" data-a="m-nenhum">Limpar</button></div>
       <p class="mini">Entre parênteses: questões <b>prontas</b> (com gabarito) / total no banco. Descritores sem questão prontas ainda podem ser usados: você marca o gabarito na hora.</p>
       ${M.temas.map(([tema, ds]) => `<h4 style="margin:12px 0 6px">${tema}</h4><div class="desc-ck">${ds.map(d => { const c = cont[d] || {t:0, g:0};
@@ -171,6 +188,7 @@ async function desenharMontagem(){
     el.querySelector('#m-turma').onchange = e => { N.tid = e.target.value; N.sel.clear(); desenharMontagem(); };
     el.querySelector('#m-disc').onchange = e => { N.disc = e.target.value; N.sel.clear(); desenharMontagem(); };
     el.querySelector('#m-tipo').onchange = e => N.tipo = e.target.value;
+    const mm = el.querySelector('#m-meus'); if (mm) mm.onchange = e => N.meus = e.target.checked;
     el.querySelector('#m-por').onchange = e => N.porD = +e.target.value;
     el.querySelectorAll('[data-d]').forEach(c => c.onchange = () => c.checked ? N.sel.add(c.dataset.d) : N.sel.delete(c.dataset.d));
     return;
@@ -184,13 +202,13 @@ async function desenharMontagem(){
     ${falta ? `<p class="aviso">⚠️ ${falta} questão(ões) ainda sem gabarito: toque na letra certa em cada uma. O gabarito fica salvo no seu caderno para as próximas provas.</p>` : ''}
     ${N.qs.map((id, i) => { const q = B.mapa[id], d = descDe(q);
       return `<div class="prev-q"><div class="cab"><b>${i+1}</b>${chip('sd', d)}<span class="mini" style="flex:1">${esc(descTexto(N.disc, ano, d)).slice(0, 90)}…</span>
-        ${origemGab(id)==='sug' && N.gab[id]===gabDe(id) ? chip('med', GB[id].b ? 'sugerido · confira com atenção' : 'sugerido · confira') : ''}<span class="gab-ls" title="Gabarito">${[...'ABCD'].map(L => `<button data-mgab="${id}:${L}" class="${N.gab[id]===L?'on':''}">${L}</button>`).join('')}</span>
+        ${q.prof ? chip('ok', '✏️ sua questão') : ''}${origemGab(id)==='sug' && N.gab[id]===gabDe(id) ? chip('med', GB[id].b ? 'sugerido · confira com atenção' : 'sugerido · confira') : ''}<span class="gab-ls" title="Gabarito">${[...'ABCD'].map(L => `<button data-mgab="${id}:${L}" class="${N.gab[id]===L?'on':''}">${L}</button>`).join('')}</span>
         <button class="btn peq" data-trocar="${i}">↻ Trocar</button><button class="btn peq perigo" data-tirar="${i}">✕</button></div>
         <div class="corpo">${enunciadoHtml(q)}<div class="alts">${[...'ABCD'].map(L => `<div class="alt"><b>${L}</b><div>${alternativaHtml(q, L)}</div></div>`).join('')}</div></div>
         <button class="btn fant peq" data-expandir>ver inteira</button></div>`; }).join('')}
     ${turmas().length > 1 ? `<h3>Liberar para</h3><p class="mini">A prova vai para <b>${esc(t.nome)}</b>. Quer usar a mesma prova em outras turmas? Marque abaixo — cada turma recebe um código próprio.</p>
       <div class="desc-ck">${turmas().filter(x => x.tid !== N.tid).map(x => `<label><input type="checkbox" data-alvo="${x.tid}" ${(N.alvos||new Set()).has(x.tid)?'checked':''}><span><b>${esc(x.nome)}</b> <span class="mini">(${x.ano}º)</span></span></label>`).join('')}</div>` : ''}
-    <div class="nav"><button class="btn" data-a="m-voltar">← Descritores</button><button class="btn pri" data-a="m-liberar" ${falta||!N.qs.length?'disabled':''}>Liberar ✔</button></div></section>`;
+    <div class="nav"><button class="btn" data-a="m-voltar">← Descritores</button><button class="btn" data-a="m-word" ${!N.qs.length?'disabled':''}>📝 Baixar em Word</button><button class="btn pri" data-a="m-liberar" ${falta||!N.qs.length?'disabled':''}>Liberar ✔</button></div></section>`;
   el.querySelector('#m-tit').oninput = e => N.titulo = e.target.value;
   el.querySelectorAll('[data-alvo]').forEach(c => c.onchange = () => { N.alvos = N.alvos || new Set(); c.checked ? N.alvos.add(c.dataset.alvo) : N.alvos.delete(c.dataset.alvo); });
 }
@@ -198,7 +216,7 @@ async function montar(){
   const N = NOVA; if (!N.sel.size) return toast('Escolha pelo menos um descritor.');
   const ano = D.turmas[N.tid].ano, pool = await poolDe(N.disc, ano);
   const usadas = new Set(apls().filter(a => a.tid === N.tid).flatMap(a => a.qs || []));
-  const nota = q => (gabDe(q.id) ? 0 : 2) + (usadas.has(q.id) ? 1 : 0) + Math.random();
+  const nota = q => (N.meus && q.prof ? -3 : 0) + (gabDe(q.id) ? 0 : 2) + (usadas.has(q.id) ? 1 : 0) + Math.random();
   N.qs = []; N.gab = {};
   [...N.sel].sort((a, b) => ordD(a) - ordD(b)).forEach(d => {
     pool.filter(q => descDe(q) === d).sort((a, b) => nota(a) - nota(b)).slice(0, N.porD).forEach(q => { N.qs.push(q.id); if (gabDe(q.id)) N.gab[q.id] = gabDe(q.id); });
@@ -220,6 +238,7 @@ async function criarApl(base, tid){
   if (!pin) throw new Error('pin');
   const info = {cad:CAD, titulo:base.titulo, tid, turma:t.nome, disc:base.disc, ano:base.ano, tipo:base.tipo, qs:base.qs, qd:base.qd, aberta:true, correcao:false, criada:TS};
   if (base.orig) info.orig = base.orig;
+  if (base.qx) info.qx = base.qx;
   await R.set(`saeb/a/${pin}/cad`, CAD);
   await R.set(`saeb/a/${pin}/info`, info);
   await R.set(`saeb/a/${pin}/gab`, base.gab);
@@ -239,6 +258,8 @@ async function liberar(){
   const alvos = [N.tid, ...[...(N.alvos || [])].filter(x => x !== N.tid && D.turmas[x])];
   const qd = N.qs.map(id => descDe(B.mapa[id])), gab = {}; N.qs.forEach((id, i) => gab['i'+i] = N.gab[id]);
   const base = {titulo:(N.titulo || 'Prova').trim().slice(0, 60), disc:N.disc, ano:t.ano, tipo:N.tipo, qs:N.qs, qd, gab};
+  const qx = {}; N.qs.forEach(id => { const q = B.mapa[id]; if (q && q.prof) qx[id] = semGab(q); });
+  if (Object.keys(qx).length) base.qx = qx;
   for (const id of N.qs) if (N.gab[id] && N.gab[id] !== gabDe(id)) await R.update(`saeb/c/${CAD}/gab/${id}`, {g:N.gab[id]});
   const feitos = [];
   for (const tid of alvos){
@@ -256,7 +277,7 @@ async function correcaoTurma(pin){
   if (a.aberta && !confirm('Para começar a correção, a prova será FECHADA (ninguém poderá mudar respostas). Os estudantes que ainda não entregaram terão as respostas marcadas até agora corrigidas. Continuar?')) return;
   if (desligarApl) { desligarApl(); desligarApl = null; }
   fecharModal();
-  const inf0 = await R.get(`saeb/a/${pin}/info`), B = await banco(inf0.disc, inf0.ano);
+  const inf0 = await R.get(`saeb/a/${pin}/info`), B = await bancoDaProva(inf0);
   await R.update(`saeb/a/${pin}/info`, {aberta:false, correcao:true, ao:(typeof inf0.ao === 'number' ? inf0.ao : 0), aorev:false});
   await R.set(`saeb/c/${CAD}/apl/${pin}/aberta`, false);
   const el = document.createElement('div'); el.className = 'proj'; document.body.appendChild(el);
@@ -321,6 +342,7 @@ async function reaplicarOk(pin){
   if (!alvos.length) return toast('Marque pelo menos uma turma.');
   const v = await R.get(`saeb/a/${pin}`), inf = v.info;
   const base = {titulo:inf.titulo, disc:inf.disc, ano:inf.ano, tipo:inf.tipo, qs:inf.qs, qd:inf.qd, gab:v.gab || {}, orig:inf.orig || pin};
+  if (inf.qx) base.qx = inf.qx;
   const feitos = [];
   for (const tid of alvos) feitos.push([tid, await criarApl(base, tid)]);
   codigosCriados(feitos);
@@ -342,7 +364,7 @@ function abrirApl(pin){
         <div class="caixa-cod"><div class="mini">Código para os estudantes</div><div class="codigo">${pin}</div><div class="mini">${esc(URL_ALUNO.replace(/^https?:\/\//,''))}</div></div></div>
       <div class="linha">${inf.aberta ? `<button class="btn" data-fechar-apl="${pin}">🔒 Fechar (não aceitar mais respostas)</button>` : `<button class="btn" data-abrir-apl="${pin}">🔓 Reabrir</button>`}
         ${inf.correcao ? `<button class="btn" data-corr="${pin}:0">🙈 Ocultar correção</button>` : `<button class="btn" data-corr="${pin}:1">👁️ Liberar correção para os estudantes</button>`}
-        <button class="btn" data-papel="${pin}">✍️ Lançar respostas do papel</button><button class="btn" data-imprimir="${pin}">🖨️ Imprimir prova</button><button class="btn" data-reaplicar="${pin}">➕ Aplicar em outra turma</button><button class="btn pri" data-corrigir="${pin}">🎯 Correção com a turma</button><button class="btn" data-ver-res="${pin}">📊 Resultado</button></div>
+        <button class="btn" data-papel="${pin}">✍️ Lançar respostas do papel</button><button class="btn" data-imprimir="${pin}">🖨️ Imprimir prova</button><button class="btn" data-word="${pin}">📝 Baixar em Word (editar)</button><button class="btn" data-reaplicar="${pin}">➕ Aplicar em outra turma</button><button class="btn pri" data-corrigir="${pin}">🎯 Correção com a turma</button><button class="btn" data-ver-res="${pin}">📊 Resultado</button></div>
       <h3>Acompanhamento ao vivo <span class="mini">· ${entregues} de ${al.length} entregaram</span></h3>
       <div class="tab-w ao-vivo"><table class="t"><thead><tr><th>Estudante</th><th>Situação</th><th>Acertos</th><th></th></tr></thead><tbody>${lin || '<tr><td colspan="4">Sem estudantes na turma.</td></tr>'}</tbody></table></div>
       <div class="nav"><button class="btn perigo peq" data-apagar-apl="${pin}">Excluir prova e respostas</button><button class="btn pri" data-a="fechar">Fechar</button></div>`;
@@ -375,10 +397,10 @@ async function salvarPapel(pin){
   toast(`Respostas de ${n} estudante(s) salvas.`); abrirApl(pin);
 }
 async function imprimir(pin){
-  const v = await R.get(`saeb/a/${pin}`), inf = v.info, B = await banco(inf.disc, inf.ano);
+  const v = await R.get(`saeb/a/${pin}`), inf = v.info, B = await bancoDaProva(inf);
   const w = window.open('', '_blank'); if (!w) return toast('Permita janelas pop-up para imprimir.');
   const qs = inf.qs.map(id => B.mapa[id]);
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(inf.titulo)}</title><style>body{font-family:Arial,sans-serif;font-size:14px;margin:12mm}h1{font-size:18px;margin:0}.cab{border:1.5px solid #333;padding:6px 10px;margin-bottom:10px}.q{break-inside:avoid;margin:0 0 14px}.q p{margin:0 0 6px;white-space:pre-wrap}.q img{max-width:100%;max-height:300px}.alt{display:flex;gap:6px;margin:3px 0}.alt p{margin:0}table{border-collapse:collapse}td{border:1px solid #777;padding:3px 6px}.gab{break-before:page}</style>
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(inf.titulo)}</title><style>body{font-family:Arial,sans-serif;font-size:14px;margin:12mm}h1{font-size:18px;margin:0}.cab{border:1.5px solid #333;padding:6px 10px;margin-bottom:10px}.q{break-inside:avoid;margin:0 0 14px}.q p{margin:0 0 6px;white-space:pre-wrap}.q img{max-width:100%;max-height:300px}.q-img{text-align:center}.alt{display:flex;gap:6px;margin:3px 0}.alt p{margin:0}table{border-collapse:collapse}td{border:1px solid #777;padding:3px 6px}.gab{break-before:page}</style>
   <div class="cab"><h1>${esc(inf.titulo)}</h1><p>${DISC[inf.disc]} · ${inf.ano}º ano · ${esc(inf.turma)}</p><p>Nome: ______________________________________________ Data: ____/____/______</p></div>
   ${qs.map((q, i) => `<div class="q"><b>Questão ${i+1}</b>${blocos(q.p)}${[...'ABCD'].map(L => `<div class="alt"><b>(${L})</b><div>${blocos(q.o[L])}</div></div>`).join('')}</div>`).join('')}
   <div class="gab"><h1>Gabarito e descritores (professor)</h1><table><tr><th>Questão</th><th>Gabarito</th><th>Descritor</th></tr>${inf.qs.map((_, i) => `<tr><td>${i+1}</td><td><b>${(v.gab||{})['i'+i]||''}</b></td><td>${inf.qd[i]} – ${esc(descTexto(inf.disc, inf.ano, inf.qd[i]))}</td></tr>`).join('')}</table></div>
@@ -463,7 +485,7 @@ function csv(){
 }
 async function verQuestao(arg){
   const [ch, qid, pin, i] = arg.split(':'), disc = ch.replace(/\d/g, ''), ano = +ch.replace(/\D/g, '');
-  const B = await banco(disc, ano), q = B.mapa[qid], it = RES.ultimo && RES.ultimo.C.itens.find(x => x.pin === pin && x.i === +i);
+  const B = await banco(disc, ano), q = B.mapa[qid] || (await R.get(`saeb/a/${pin}/info/qx/${qid}`)), it = RES.ultimo && RES.ultimo.C.itens.find(x => x.pin === pin && x.i === +i);
   modal(`<h2>Questão ${+i+1} · ${descDe(q)}</h2><p class="mini">${esc(descTexto(disc, ano, descDe(q)))}</p>${enunciadoHtml(q)}
     <div class="alts">${[...'ABCD'].map(L => `<div class="alt ${it && L===it.g?'certa':''}"><b>${L}</b><div>${alternativaHtml(q, L)}</div>${it ? `<span class="chip" style="margin-left:auto">${it.cont[L]} (${pct(it.cont[L], it.n) ?? 0}%)</span>` : ''}</div>`).join('')}</div>
     <p class="mini">Fonte: ${esc(q.fonte)}</p><div class="nav"><button class="btn" data-a="fechar">Fechar</button></div>`, true);
@@ -474,23 +496,31 @@ async function abaBanco(){
   const disc = BQ.chave.replace(/\d/g, ''), ano = +BQ.chave.replace(/\D/g, ''), M = matriz(disc, ano), B = await banco(disc, ano);
   let l = B.lista;
   if (BQ.desc) l = l.filter(q => descDe(q) === BQ.desc);
+  if (BQ.st === 'minhas') l = l.filter(q => q.prof);
   if (BQ.st === 'prontas') l = l.filter(q => usavel(q) && gabDe(q.id));
   if (BQ.st === 'semgab') l = l.filter(q => usavel(q) && !gabDe(q.id));
   if (BQ.st === 'sug') l = l.filter(q => usavel(q) && origemGab(q.id) === 'sug');
   if (BQ.st === 'prob') l = l.filter(q => q.prob);
   if (BQ.st === 'off') l = l.filter(desligada);
-  if (BQ.busca) { const b = BQ.busca.toLowerCase(); l = l.filter(q => JSON.stringify(q.p).toLowerCase().includes(b)); }
+  if (BQ.busca) { const b = BQ.busca.toLowerCase(), txt = v => Array.isArray(v) ? v.map(txt).join(' ') : typeof v === 'string' ? v : (v && v.t ? txt(v.t) : ''); l = l.filter(q => txt(q.p).toLowerCase().includes(b)); }
   const POR = 15, pags = Math.max(1, Math.ceil(l.length / POR)); BQ.pag = Math.min(BQ.pag, pags - 1);
   const ver = l.slice(BQ.pag * POR, BQ.pag * POR + POR);
   const ativos = B.lista.filter(usavel), prontas = ativos.filter(q => gabDe(q.id)).length, sugs = ativos.filter(q => origemGab(q.id) === 'sug').length;
-  $('#aba').innerHTML = `<section class="cartao"><h2>Banco de questões</h2>
+  const minhas = B.lista.filter(q => q.prof).length;
+  $('#aba').innerHTML = `<section class="cartao"><div class="linha" style="align-items:center"><h2 style="flex:1">Banco de questões</h2><button class="btn pri" data-a="nova-q">+ Adicionar questão</button></div>
+    <p class="mini">Crie questões suas (texto longo, imagens, descritor e resposta certa). Elas ficam no seu caderno e entram nas provas junto com as do banco${minhas ? ` · você tem <b>${minhas}</b> neste banco` : ''}.</p>
     <p class="mini">${B.lista.length} questões neste banco · <b>${prontas}</b> prontas (com gabarito${sugs ? `, sendo ${sugs} sugeridos para conferir` : ''}) · ${ativos.length - prontas} sem gabarito · ${B.lista.filter(q => q.prob).length} com defeito da importação (desativadas).</p>
     <div class="linha"><label>Banco<select id="b-ch">${['mat5','lp5','mat9','lp9'].map(k => `<option value="${k}" ${BQ.chave===k?'selected':''}>${matriz(k.replace(/\d/g,''), +k.replace(/\D/g,'')).nome}</option>`).join('')}</select></label>
       <label>Descritor<select id="b-desc"><option value="">Todos</option>${[...Object.keys(M.d), '?'].map(d => `<option value="${d}" ${BQ.desc===d?'selected':''}>${d === '?' ? 'Sem descritor' : d + ' · ' + esc(M.d[d]).slice(0, 60)}</option>`).join('')}</select></label>
-      <label>Situação<select id="b-st">${[['todas','Todas'],['prontas','Prontas'],['sug','Sugeridos (conferir)'],['semgab','Sem gabarito'],['prob','Com defeito'],['off','Desativadas por mim']].map(([k, v]) => `<option value="${k}" ${BQ.st===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      <label>Situação<select id="b-st">${[['todas','Todas'],['minhas','Criadas por mim'],['prontas','Prontas'],['sug','Sugeridos (conferir)'],['semgab','Sem gabarito'],['prob','Com defeito'],['off','Desativadas por mim']].map(([k, v]) => `<option value="${k}" ${BQ.st===k?'selected':''}>${v}</option>`).join('')}</select></label>
       <label>Buscar no texto<input id="b-busca" value="${esc(BQ.busca)}" placeholder="palavra do enunciado"></label></div>
     <p class="mini">${l.length} encontrada(s). Toque na letra para gravar o gabarito; mude o descritor se estiver errado. As correções valem para o seu caderno.</p>
     ${ver.map(q => { const g = gabDe(q.id), o = origemGab(q.id), d = descDe(q);
+      if (q.prof) return `<div class="prev-q"><div class="cab">${chip('ok', '✏️ sua questão')} ${chip('sd', d)}<span class="mini" style="flex:1">${esc(q.fonte || '')}</span>
+        <span class="gab-ls">${[...'ABCD'].map(L => `<button data-bgab="${q.id}:${L}" class="${g===L?'on':''}">${L}</button>`).join('')}</span>
+        <button class="btn peq" data-qedit="${q.id}">✏️ Editar</button><button class="btn peq perigo" data-qdel="${q.id}">Excluir</button></div>
+        <div class="corpo">${enunciadoHtml(q)}<div class="alts">${[...'ABCD'].map(L => q.o[L] ? `<div class="alt ${g===L?'certa':''}"><b>${L}</b><div>${alternativaHtml(q, L)}</div></div>` : '').join('')}</div></div>
+        <button class="btn fant peq" data-expandir>ver inteira</button></div>`;
       return `<div class="prev-q"><div class="cab">${q.prob ? chip('crit', 'defeito: ' + q.prob.join(', ')) : desligada(q) ? chip('sd', 'desativada') : g ? (o === 'sug' ? chip('med', GB[q.id].b ? 'gabarito sugerido · conferir com atenção' : 'gabarito sugerido · conferir') + ` <button class="btn peq" data-bconf="${q.id}:${g}">✔ Confirmar ${g}</button>` : chip('ok', o === 'prof' ? 'gabarito seu' : 'gabarito do banco')) : chip('med', 'sem gabarito')}
         ${q.dsug && !(D.gab && D.gab[q.id] && D.gab[q.id].desc) ? chip('med','descritor sugerido') : ''}<select data-bdesc="${q.id}">${[...Object.keys(M.d), '?'].map(x => `<option value="${x}" ${d===x?'selected':''}>${x === '?' ? 'sem descritor' : x}</option>`).join('')}</select>
         <span class="mini" style="flex:1">${esc(q.fonte)}</span>
@@ -510,6 +540,137 @@ async function gravarGab(qid, L){
   /* atualiza o gabarito das provas que já usaram a questão */
   for (const a of apls()) { const i = (a.qs || []).indexOf(qid); if (i >= 0) await R.set(`saeb/a/${a.pin}/gab/i${i}`, L); }
   toast('Gabarito salvo.');
+}
+
+/* ---------------- criar / editar questão do professor ---------------- */
+let NQ = null;
+const CHAVES = ['mat5', 'lp5', 'mat9', 'lp9'];
+const disAno = ch => [ch.replace(/\d/g, ''), +ch.replace(/\D/g, '')];
+function novaQuestao(qid){
+  const q = qid && D.qp && D.qp[qid];
+  if (q){
+    const txt = seg => (seg || []).filter(x => typeof x === 'string').join('');
+    const img = seg => (seg || []).find(x => x && typeof x === 'object' && (x.u || x.i));
+    const blocosQ = [];
+    (q.p || []).forEach(seg => { if (seg && seg.t) return; const t = txt(seg); if (t) blocosQ.push({t:'txt', v:t}); (seg || []).filter(x => x && typeof x === 'object' && (x.u || x.i)).forEach(x => blocosQ.push({t:'img', u:imgSrc(x)})); });
+    const alt = {}; [...'ABCD'].forEach(L => { const segs = q.o[L] || []; alt[L] = {v:segs.map(txt).filter(Boolean).join('\n'), u:(segs.map(img).find(Boolean) ? imgSrc(segs.map(img).find(Boolean)) : null)}; });
+    NQ = {id:q.id, ch:q.d + q.a, desc:q.desc, blocos:blocosQ.length ? blocosQ : [{t:'txt', v:''}], alt, g:gabDe(q.id), fonte:q.fonte === 'Questão do professor' ? '' : (q.fonte || '')};
+  } else {
+    NQ = {id:null, ch:BQ.chave, desc:BQ.desc && BQ.desc !== '?' ? BQ.desc : '', blocos:[{t:'txt', v:''}], alt:{A:{v:'', u:null}, B:{v:'', u:null}, C:{v:'', u:null}, D:{v:'', u:null}}, g:null, fonte:''};
+  }
+  desenharNQ();
+}
+function desenharNQ(){
+  const [disc, ano] = disAno(NQ.ch), M = matriz(disc, ano), rolagem = $('#nq-blocos') ? $('#modal-c').scrollTop : 0;
+  modal(`<h2>${NQ.id ? 'Editar questão' : 'Nova questão'}</h2>
+    <div class="linha"><label>Banco<select id="nq-ch">${CHAVES.map(k => `<option value="${k}" ${NQ.ch===k?'selected':''}>${matriz(...disAno(k)).nome}</option>`).join('')}</select></label>
+      <label style="flex:2">Descritor<select id="nq-desc"><option value="">— escolha o descritor —</option>${M.temas.map(([tema, ds]) => `<optgroup label="${esc(tema)}">${ds.map(d => `<option value="${d}" ${NQ.desc===d?'selected':''}>${d} · ${esc(M.d[d])}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
+    <h3>Enunciado</h3>
+    <p class="mini">Monte na ordem em que deve aparecer: texto-base, imagem, comando da questão… O texto não tem limite de tamanho. Também dá para <b>colar (Ctrl+V)</b> uma imagem copiada.</p>
+    <div id="nq-blocos">${NQ.blocos.map((b, i) => `<div class="nq-bloco">${b.t === 'txt'
+        ? `<textarea data-nqtxt="${i}" rows="${Math.min(14, Math.max(3, (b.v.match(/\n/g) || []).length + 2))}" placeholder="Digite ou cole o texto aqui">${esc(b.v)}</textarea>`
+        : `<img src="${esc(b.u)}" alt="imagem ${i + 1} do enunciado">`}
+      <div class="nq-ctl"><button class="btn peq" data-nqmov="${i}:-1" ${i ? '' : 'disabled'} title="Subir">↑</button><button class="btn peq" data-nqmov="${i}:1" ${i < NQ.blocos.length - 1 ? '' : 'disabled'} title="Descer">↓</button><button class="btn peq perigo" data-nqdel="${i}" title="Tirar">✕</button></div></div>`).join('')}</div>
+    <div class="linha"><button class="btn peq" data-nqadd="txt">+ Texto</button><button class="btn peq" data-nqadd="img">+ Imagem</button></div>
+    <h3>Alternativas <span class="mini">· toque na letra da resposta certa</span></h3>
+    ${[...'ABCD'].map(L => `<div class="nq-alt ${NQ.g===L?'certa':''}"><button class="nq-L ${NQ.g===L?'on':''}" data-nqg="${L}" title="Marcar ${L} como a certa">${L}</button>
+      <div style="flex:1"><textarea data-nqalt="${L}" rows="2" placeholder="Texto da alternativa ${L}">${esc(NQ.alt[L].v)}</textarea>
+      ${NQ.alt[L].u ? `<div class="nq-aimg"><img src="${esc(NQ.alt[L].u)}" alt="imagem da alternativa ${L}"><button class="btn peq perigo" data-nqaimgdel="${L}">✕ tirar imagem</button></div>` : ''}</div>
+      ${NQ.alt[L].u ? '' : `<button class="btn peq" data-nqaimg="${L}" title="Imagem na alternativa">🖼️</button>`}</div>`).join('')}
+    <div class="linha"><label>Fonte <span class="mini">(opcional: livro, ENEM 2019, autoria própria…)</span><input id="nq-fonte" value="${esc(NQ.fonte)}" maxlength="120"></label></div>
+    <p id="nq-erro" class="aviso hidden"></p>
+    <div class="nav"><button class="btn" data-a="fechar">Cancelar</button><button class="btn" data-a="nq-prev">👁️ Ver como o estudante vê</button><button class="btn pri" data-a="nq-salvar">Salvar questão</button></div>`, true);
+  const c = $('#modal-c'); c.scrollTop = rolagem;
+  $('#nq-ch').onchange = e => { NQ.ch = e.target.value; NQ.desc = ''; desenharNQ(); };
+  $('#nq-desc').onchange = e => NQ.desc = e.target.value;
+  $('#nq-fonte').oninput = e => NQ.fonte = e.target.value;
+  c.oninput = e => { const t = e.target;
+    if (t.dataset.nqtxt != null){ NQ.blocos[+t.dataset.nqtxt].v = t.value; t.rows = Math.min(14, Math.max(3, (t.value.match(/\n/g) || []).length + 2)); }
+    if (t.dataset.nqalt) NQ.alt[t.dataset.nqalt].v = t.value; };
+  c.onpaste = async e => { const f = [...(e.clipboardData || {}).items || []].find(it => it.type && it.type.startsWith('image/')); if (!f) return;
+    e.preventDefault(); const u = await reduzirImagem(f.getAsFile()); if (!u) return; const alvo = document.activeElement && document.activeElement.dataset.nqalt;
+    if (alvo) NQ.alt[alvo].u = u; else NQ.blocos.push({t:'img', u}); desenharNQ(); };
+}
+/* reduz a imagem (até 1000 px) e guarda como JPEG dentro da questão */
+async function reduzirImagem(arq){
+  if (!arq || !/^image\//.test(arq.type)) { toast('Escolha um arquivo de imagem (JPG, PNG…).'); return null; }
+  try {
+    const url = URL.createObjectURL(arq), im = new Image(); im.src = url; await im.decode(); URL.revokeObjectURL(url);
+    for (const [max, qual] of [[1000, .82], [800, .72], [640, .62]]){
+      const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      const u = c.toDataURL('image/jpeg', qual);
+      if (u.length < 420000 || max === 640) return u;
+    }
+  } catch(e){ toast('Não consegui abrir essa imagem.'); }
+  return null;
+}
+function escolherImagem(){
+  return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = async () => ok(await reduzirImagem(i.files[0])); i.click(); });
+}
+function montarNQ(){
+  const [disc, ano] = disAno(NQ.ch), erro = m => { const e = $('#nq-erro'); if (!e) { toast(m); return null; } e.textContent = '⚠️ ' + m; e.classList.remove('hidden'); e.scrollIntoView({block:'nearest'}); return null; };
+  const p = NQ.blocos.map(b => b.t === 'txt' ? (b.v.trim() ? [b.v.replace(/\s+$/, '')] : null) : [{u:b.u}]).filter(Boolean);
+  if (!NQ.desc) return erro('Escolha o descritor.');
+  if (!p.length) return erro('Escreva o enunciado.');
+  const o = {};
+  for (const L of 'ABCD'){ const a = NQ.alt[L], segs = []; if (a.v.trim()) segs.push([a.v.trim()]); if (a.u) segs.push([{u:a.u}]); if (!segs.length) return erro(`Preencha a alternativa ${L} (texto ou imagem).`); o[L] = segs; }
+  if (!NQ.g) return erro('Toque na letra da resposta certa.');
+  return {id:NQ.id || ('P' + Date.now().toString(36).toUpperCase() + gerarCad().slice(0, 3)), d:disc, a:ano, desc:NQ.desc, p, o, g:NQ.g, fonte:NQ.fonte.trim() || 'Questão do professor', prof:true, criada:(NQ.id && D.qp[NQ.id] && D.qp[NQ.id].criada) || Date.now()};
+}
+function previaNQ(){
+  const q = montarNQ(); if (!q) return;
+  const [disc, ano] = disAno(NQ.ch);
+  modal(`<h2>Como o estudante vê</h2><p class="mini">${q.desc} · ${esc(descTexto(disc, ano, q.desc))}</p>
+    <article class="questao cartao">${enunciadoHtml(q)}<div class="alts">${[...'ABCD'].map(L => `<div class="alt ${L===q.g?'certa':''}"><b>${L}</b><div>${alternativaHtml(q, L)}</div></div>`).join('')}</div></article>
+    <p class="mini">A alternativa verde é a resposta certa (o estudante não vê essa cor).</p>
+    <div class="nav"><button class="btn" data-a="nq-voltar">← Continuar editando</button><button class="btn pri" data-a="nq-salvar">Salvar questão</button></div>`, true);
+}
+async function salvarNQ(){
+  const q = montarNQ(); if (!q) return;
+  const tam = JSON.stringify(q).length;
+  if (tam > 4500000) return toast('A questão ficou grande demais. Use menos imagens ou imagens menores.');
+  await R.set(`saeb/c/${CAD}/qp/${q.id}`, q);
+  if (D.gab && D.gab[q.id]) await R.remove(`saeb/c/${CAD}/gab/${q.id}`);
+  /* provas que já usam a questão recebem a versão nova */
+  for (const a of apls()){ const i = (a.qs || []).indexOf(q.id); if (i < 0) continue;
+    await R.set(`saeb/a/${a.pin}/info/qx/${q.id}`, semGab(q)); await R.set(`saeb/a/${a.pin}/info/qd/${i}`, q.desc); await R.set(`saeb/a/${a.pin}/gab/i${i}`, q.g); }
+  const nova = !NQ.id; NQ = null; fecharModal();
+  BQ.chave = q.d + q.a; if (nova){ BQ.st = 'minhas'; BQ.desc = ''; BQ.pag = 0; }
+  toast(nova ? 'Questão criada ✔ Ela já pode entrar nas provas.' : 'Questão atualizada ✔');
+  if (ABA === 'banco') abaBanco();
+}
+async function apagarNQ(qid){
+  const usada = apls().filter(a => (a.qs || []).includes(qid)).length;
+  if (!confirm(`Excluir esta questão do seu banco?${usada ? ` Ela está em ${usada} prova(s): essas provas continuam funcionando com a cópia que já têm.` : ''}`)) return;
+  await R.remove(`saeb/c/${CAD}/qp/${qid}`);
+  if (D.gab && D.gab[qid]) await R.remove(`saeb/c/${CAD}/gab/${qid}`);
+  toast('Questão excluída.');
+}
+
+/* ---------------- baixar a prova em Word para editar ---------------- */
+function perguntarWord(dados){
+  modal(`<h2>📝 Baixar a prova em Word</h2>
+    <p>O arquivo abre no <b>Word</b>, no <b>LibreOffice Writer</b> ou no <b>Google Docs</b> (envie para o Drive e abra com o Docs). Lá você pode editar à vontade e imprimir para a turma.</p>
+    <div class="nav" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn pri" data-word-ok="0">Só a prova (para os estudantes)</button><button class="btn" data-word-ok="1">Prova + gabarito na última página</button></div>
+    <div class="nav"><button class="btn" data-a="fechar">Cancelar</button></div>`);
+  WORD = dados;
+}
+let WORD = null;
+async function dadosWordApl(pin){
+  const v = await R.get(`saeb/a/${pin}`), inf = v.info, B = await bancoDaProva(inf);
+  return {titulo:inf.titulo, disc:inf.disc, ano:inf.ano, turma:inf.turma, qs:inf.qs.map(id => B.mapa[id]), gab:inf.qs.map((_, i) => (v.gab || {})['i' + i] || ''), qd:inf.qd || []};
+}
+async function dadosWordNova(){
+  const N = NOVA, t = D.turmas[N.tid], B = await banco(N.disc, t.ano);
+  return {titulo:(N.titulo || 'Prova').trim(), disc:N.disc, ano:t.ano, turma:t.nome, qs:N.qs.map(id => B.mapa[id]), gab:N.qs.map(id => N.gab[id] || ''), qd:N.qs.map(id => descDe(B.mapa[id]))};
+}
+async function gerarWord(comGab){
+  const d = WORD; if (!d) return;
+  $('#modal-c').innerHTML = '<p class="carregando">Montando o arquivo do Word (copiando as imagens)…</p>';
+  try { const {baixarWord} = await import('./docx.js'); await baixarWord(d, comGab); fecharModal(); toast('Arquivo do Word baixado ✔ Veja na pasta Downloads.'); }
+  catch(e){ console.error(e); fecharModal(); toast('Não consegui gerar o arquivo do Word.'); }
 }
 
 /* ---------------- caderno ---------------- */
@@ -545,6 +706,22 @@ document.addEventListener('click', async e => {
     if (ds.ren) { const n = prompt('Novo nome:', D.alunos[TSEL][ds.ren].nome); if (n && n.trim()) await R.update(`saeb/c/${CAD}/alunos/${TSEL}/${ds.ren}`, {nome:n.trim().slice(0, 40)}); return; }
     if (ds.rem) { if (confirm('Remover este estudante da turma?')) { await R.remove(`saeb/c/${CAD}/alunos/${TSEL}/${ds.rem}`); await R.remove(`saeb/s/${CAD}/${ds.rem}`); } return; }
     if (ds.a === 'nova-apl') return novaApl();
+    if (ds.a === 'nova-q') return novaQuestao();
+    if (ds.qedit) return novaQuestao(ds.qedit);
+    if (ds.qdel) return apagarNQ(ds.qdel);
+    if (ds.nqadd === 'txt') { NQ.blocos.push({t:'txt', v:''}); desenharNQ(); const ts = $('#modal-c').querySelectorAll('[data-nqtxt]'); ts[ts.length - 1].focus(); return; }
+    if (ds.nqadd === 'img') { const u = await escolherImagem(); if (u) { NQ.blocos.push({t:'img', u}); desenharNQ(); } return; }
+    if (ds.nqmov) { const [i, d] = ds.nqmov.split(':').map(Number), b2 = NQ.blocos; [b2[i], b2[i + d]] = [b2[i + d], b2[i]]; return desenharNQ(); }
+    if (ds.nqdel != null) { NQ.blocos.splice(+ds.nqdel, 1); if (!NQ.blocos.length) NQ.blocos.push({t:'txt', v:''}); return desenharNQ(); }
+    if (ds.nqg) { NQ.g = ds.nqg; return desenharNQ(); }
+    if (ds.nqaimg) { const u = await escolherImagem(); if (u) { NQ.alt[ds.nqaimg].u = u; desenharNQ(); } return; }
+    if (ds.nqaimgdel) { NQ.alt[ds.nqaimgdel].u = null; return desenharNQ(); }
+    if (ds.a === 'nq-prev') return previaNQ();
+    if (ds.a === 'nq-voltar') return desenharNQ();
+    if (ds.a === 'nq-salvar') { b.disabled = true; try { await salvarNQ(); } finally { b.disabled = false; } return; }
+    if (ds.word) { if (desligarApl) { desligarApl(); desligarApl = null; } return perguntarWord(await dadosWordApl(ds.word)); }
+    if (ds.a === 'm-word') return perguntarWord(await dadosWordNova());
+    if (ds.wordOk != null) return gerarWord(ds.wordOk === '1');
     if (ds.a === 'm-todos') { $('#montagem').querySelectorAll('[data-d]:not(:disabled)').forEach(c => { c.checked = true; NOVA.sel.add(c.dataset.d); }); return; }
     if (ds.a === 'm-nenhum') { NOVA.sel.clear(); return desenharMontagem(); }
     if (ds.a === 'm-cancelar') { NOVA = null; return desenhar(); }
@@ -585,5 +762,5 @@ document.addEventListener('click', async e => {
     if (ds.a === 'sair-cad') { if (confirm('Sair do caderno neste computador? Para voltar, você vai precisar do código e da chave.')) { try { localStorage.removeItem(LS); } catch(_){} if (desligarCad) desligarCad(); CAD = null; D = {}; telaEntrada(); } return; }
   } catch(err){ console.error(err); toast(msgErro(err) === 'permissao' ? 'Sem permissão para essa ação.' : 'Não consegui salvar. Verifique a internet.'); }
 });
-$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') fecharModal(); });
+$('#modal').addEventListener('click', e => { if (e.target.id !== 'modal') return; if ($('#nq-blocos') && !confirm('Fechar sem salvar a questão?')) return; fecharModal(); });
 iniciar();

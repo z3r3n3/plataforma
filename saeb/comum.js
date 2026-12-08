@@ -66,10 +66,12 @@ export const ordD = d => d === '?' ? 999 : parseInt(String(d).slice(1)) || 998;
 
 /* ---------- desenho da questão ---------- */
 const IMG = new URL('banco/img/', import.meta.url).href;
+/* imagem do banco ({i:'arquivo.webp'}) ou enviada pelo professor ({u:'data:image/...'}) */
+export const imgSrc = s => s.u ? (/^data:image\/(png|jpe?g|webp|gif);base64,/.test(s.u) ? s.u : '') : IMG + s.i;
 function par(p){
   if (p && p.t) return `<div class="q-tab"><table>${p.t.map(l => `<tr>${l.map(c => `<td>${c.map(par).join('')}</td>`).join('')}</tr>`).join('')}</table></div>`;
   const temImg = p.some(s => typeof s !== 'string');
-  return `<p class="${temImg ? 'q-img' : ''}">${p.map(s => typeof s === 'string' ? esc(s) : `<img src="${IMG}${s.i}" alt="figura da questão" loading="lazy">`).join('')}</p>`;
+  return `<p class="${temImg ? 'q-img' : ''}">${p.map(s => typeof s === 'string' ? esc(s) : `<img src="${imgSrc(s)}" alt="figura da questão" loading="lazy">`).join('')}</p>`;
 }
 export const blocos = l => (l || []).map(par).join('');
 export function enunciadoHtml(q){ return `<div class="q-enun">${blocos(q.p)}</div>`; }
