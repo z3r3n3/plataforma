@@ -502,7 +502,7 @@ async function abaBanco(){
   if (BQ.st === 'sug') l = l.filter(q => usavel(q) && origemGab(q.id) === 'sug');
   if (BQ.st === 'prob') l = l.filter(q => q.prob);
   if (BQ.st === 'off') l = l.filter(desligada);
-  if (BQ.busca) { const b = BQ.busca.toLowerCase(), txt = v => Array.isArray(v) ? v.map(txt).join(' ') : typeof v === 'string' ? v : (v && v.t ? txt(v.t) : ''); l = l.filter(q => txt(q.p).toLowerCase().includes(b)); }
+  if (BQ.busca) { const b = BQ.busca.toLowerCase(), txt = v => Array.isArray(v) ? v.map(txt).join(' ') : typeof v === 'string' ? v : (v && v.t ? txt(v.t) : v && (v.b || v.s) || ''); l = l.filter(q => txt(q.p).toLowerCase().includes(b)); }
   const POR = 15, pags = Math.max(1, Math.ceil(l.length / POR)); BQ.pag = Math.min(BQ.pag, pags - 1);
   const ver = l.slice(BQ.pag * POR, BQ.pag * POR + POR);
   const ativos = B.lista.filter(usavel), prontas = ativos.filter(q => gabDe(q.id)).length, sugs = ativos.filter(q => origemGab(q.id) === 'sug').length;

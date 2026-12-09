@@ -70,8 +70,10 @@ const IMG = new URL('banco/img/', import.meta.url).href;
 export const imgSrc = s => s.u ? (/^data:image\/(png|jpe?g|webp|gif);base64,/.test(s.u) ? s.u : '') : IMG + s.i;
 function par(p){
   if (p && p.t) return `<div class="q-tab"><table>${p.t.map(l => `<tr>${l.map(c => `<td>${c.map(par).join('')}</td>`).join('')}</tr>`).join('')}</table></div>`;
-  const temImg = p.some(s => typeof s !== 'string');
-  return `<p class="${temImg ? 'q-img' : ''}">${p.map(s => typeof s === 'string' ? esc(s) : `<img src="${imgSrc(s)}" alt="figura da questão" loading="lazy">`).join('')}</p>`;
+  const temImg = p.some(s => s && typeof s === 'object' && (s.i || s.u));
+  /* {b:'texto'} negrito · {s:'texto'} trecho destacado (negrito sublinhado) */
+  const seg = s => typeof s === 'string' ? esc(s) : s.b != null ? `<strong>${esc(s.b)}</strong>` : s.s != null ? `<strong class="q-dest">${esc(s.s)}</strong>` : `<img src="${imgSrc(s)}" alt="figura da questão" loading="lazy">`;
+  return `<p class="${temImg ? 'q-img' : ''}">${p.map(seg).join('')}</p>`;
 }
 export const blocos = l => (l || []).map(par).join('');
 export function enunciadoHtml(q){ return `<div class="q-enun">${blocos(q.p)}</div>`; }

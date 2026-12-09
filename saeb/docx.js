@@ -32,7 +32,7 @@ function zip(arquivos){
 /* ---------- XML do Word ---------- */
 const x = s => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function run(txt, o = {}){
-  const pr = `${o.b ? '<w:b/>' : ''}${o.sz ? `<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>` : ''}${o.cor ? `<w:color w:val="${o.cor}"/>` : ''}`;
+  const pr = `${o.b ? '<w:b/>' : ''}${o.u ? '<w:u w:val="single"/>' : ''}${o.sz ? `<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>` : ''}${o.cor ? `<w:color w:val="${o.cor}"/>` : ''}`;
   return String(txt).split('\n').map((l, i) => `${i ? '<w:r><w:br/></w:r>' : ''}<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ''}<w:t xml:space="preserve">${x(l)}</w:t></w:r>`).join('');
 }
 function para(conteudo, o = {}){
@@ -86,6 +86,7 @@ export async function baixarWord(p, comGab){
     let cont = '', temImg = false;
     for (const s of seg || []){
       if (typeof s === 'string') cont += run(s);
+      else if (s.b != null || s.s != null) cont += run(s.b ?? s.s, {b:true, u:s.s != null});
       else { temImg = true; cont += await imagem(s, o.maxW || 560, o.maxH || 380); }
     }
     return para(cont, {...o, centro:temImg && !o.recuo});
@@ -108,7 +109,7 @@ export async function baixarWord(p, comGab){
         if (seg && seg.t){ corpo += await paragrafo(seg); continue; }
         const pre = k === 0 ? run(`(${L}) `, {b:true}) : '';
         let cont = '';
-        for (const s of seg || []) cont += typeof s === 'string' ? run(s) : await imagem(s, 300, 220);
+        for (const s of seg || []) cont += typeof s === 'string' ? run(s) : (s.b != null || s.s != null) ? run(s.b ?? s.s, {b:true, u:s.s != null}) : await imagem(s, 300, 220);
         corpo += para(pre + cont, {recuo:426, depois:60, junto:L !== 'D' || k < segs.length - 1});
       }
     }

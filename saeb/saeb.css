@@ -52,6 +52,7 @@ body.aluno main{max-width:860px;margin:0 auto;padding:16px 14px 60px}
 .questao .num{position:absolute;top:-14px;left:16px;background:var(--indigo);color:#fff;font:800 18px var(--titulo);border-radius:10px;padding:2px 12px}
 .q-enun p{margin:0 0 10px;white-space:pre-wrap}
 .q-enun img,.alt img{max-width:100%;height:auto;vertical-align:middle}
+.alt img{max-height:260px;width:auto}
 .q-img{text-align:center}
 .q-tab{overflow-x:auto;margin:6px 0 12px}
 .q-tab table{border-collapse:collapse;margin:auto}
@@ -174,3 +175,5 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
 .nq-aimg{display:flex;gap:8px;align-items:center;margin-top:6px}
 .nq-aimg img{max-width:220px;max-height:140px;border:1px solid var(--linha2);border-radius:8px}
 .ck-linha{display:flex;gap:8px;align-items:center;margin:8px 0;font-weight:700}
+
+.q-dest{text-decoration:underline;text-underline-offset:3px}
