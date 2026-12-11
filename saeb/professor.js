@@ -149,7 +149,7 @@ function cartoes(){
 /* ---------------- provas (aplicações) ---------------- */
 function abaApl(){
   const lista = apls(), ts = turmas();
-  $('#aba').innerHTML = `${NOVA ? '' : `<section class="cartao"><div class="linha" style="align-items:center"><h2 style="flex:1">Provas</h2><button class="btn pri" data-a="nova-apl" ${ts.length?'':'disabled'}>+ Montar nova prova</button></div>
+  $('#aba').innerHTML = `${NOVA ? '' : `<section class="cartao"><div class="linha" style="align-items:center"><h2 style="flex:1">Provas</h2><a class="btn" href="diagnosticas.html">📥 Diagnósticas prontas (Marco Zero)</a><button class="btn pri" data-a="nova-apl" ${ts.length?'':'disabled'}>+ Montar nova prova</button></div>
     ${ts.length ? '' : '<p class="aviso">Crie uma turma primeiro (aba Turmas).</p>'}
     <div class="tab-w"><table class="t"><thead><tr><th>Código</th><th>Prova</th><th>Turma</th><th>Data</th><th>Situação</th><th></th></tr></thead><tbody>
     ${lista.map(a => `<tr><td class="codigo">${a.pin}</td><td><b>${esc(a.titulo)}</b><div class="mini">${DISC[a.disc]} · ${TIPOS[a.tipo]} · ${(a.qs||[]).length} questões</div></td><td>${esc(a.turma||'')}</td><td>${dataBR(a.criada)}</td><td>${a.aberta?chip('ok','aberta'):chip('sd','fechada')}</td><td><button class="btn peq" data-apl="${a.pin}">Abrir</button></td></tr>`).join('') || '<tr><td colspan="6" class="mini">Nenhuma prova ainda.</td></tr>'}
